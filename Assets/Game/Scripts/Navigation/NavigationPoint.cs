@@ -1,7 +1,14 @@
-using System;
+using UnityEngine;
 
-[Serializable]
-public class NavigationPoint
+public class NavigationPoint : MonoBehaviour
 {
-    public int X;
+    [SerializeField] private NavigationPoint[] _neighbors;
+
+    public NavigationPoint[] GetNeighbors()
+    {
+        if (_neighbors == null || _neighbors.Length == 0)
+            return null;
+
+        return (NavigationPoint[])_neighbors.Clone();
+    }
 }
