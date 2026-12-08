@@ -21,11 +21,10 @@ public sealed class Rope : MonoBehaviour
     [SerializeField] private LayerMask _obstacleLayers;
 
     [SerializeField, Min(0.01f)] private float _radius = 0.05f;
-    [SerializeField, Min(0.1f)] private float _reelSpeed = 8f;
 
+    [SerializeField, Min(0.1f)] private float _reelSpeed = 16f;
     [SerializeField, Min(0.1f)] private float _tighteningSpeed = 18f;
 
-    // The path starts at the anchor and stores bends. The moving tip is separate.
     private readonly List<Vector2> _path = new();
     private readonly RaycastHit2D[] _obstacleHits = new RaycastHit2D[1];
     private ContactFilter2D _obstacleFilter;
