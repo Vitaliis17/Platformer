@@ -1437,6 +1437,9 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 878445733}
+  - component: {fileID: 878445736}
+  - component: {fileID: 878445735}
+  - component: {fileID: 878445734}
   m_Layer: 0
   m_Name: CableEnd
   m_TagString: Untagged
@@ -1453,12 +1456,87 @@ Transform:
   m_GameObject: {fileID: 878445730}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.24, y: -2.75, z: 0}
+  m_LocalPosition: {x: -0.24, y: -2.26, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &878445734
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 878445730}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0e97639472a9bfa41bbabfab36a3ce00, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: GameLogic::CableEnd
+--- !u!58 &878445735
+CircleCollider2D:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 878445730}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Density: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_ForceSendLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ForceReceiveLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_ContactCaptureLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_CallbackLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_IsTrigger: 1
+  m_UsedByEffector: 0
+  m_CompositeOperation: 0
+  m_CompositeOrder: 0
+  m_Offset: {x: 0, y: 0}
+  m_Radius: 0.5
+--- !u!50 &878445736
+Rigidbody2D:
+  serializedVersion: 5
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 878445730}
+  m_BodyType: 1
+  m_Simulated: 1
+  m_UseFullKinematicContacts: 0
+  m_UseAutoMass: 0
+  m_Mass: 1
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_GravityScale: 1
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_Interpolate: 0
+  m_SleepingMode: 1
+  m_CollisionDetection: 0
+  m_Constraints: 0
 --- !u!1001 &958641473
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1797,6 +1875,10 @@ PrefabInstance:
       propertyPath: _groundChecker
       value: 
       objectReference: {fileID: 2080730295}
+    - target: {fileID: 1075074851238728287, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
+      propertyPath: _cableEndData
+      value: 
+      objectReference: {fileID: 11400000, guid: 021e6faa1006c1d49af3e4be900fe791, type: 2}
     - target: {fileID: 5260387747970748186, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
       propertyPath: _gameOverPanel
       value: 
@@ -9567,11 +9649,11 @@ PrefabInstance:
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[5].m_Data
       value: 
-      objectReference: {fileID: -5976373095610788412, guid: 2e8d0ba0daac03248a82d5ffd758bd4e, type: 3}
+      objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[6].m_Data
       value: 
-      objectReference: {fileID: -6810642566667804811, guid: d1a30c5f43edd864ba6f8aadcba3d48e, type: 3}
+      objectReference: {fileID: -5976373095610788412, guid: 2e8d0ba0daac03248a82d5ffd758bd4e, type: 3}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[7].m_Data
       value: 
@@ -9579,11 +9661,11 @@ PrefabInstance:
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[8].m_Data
       value: 
-      objectReference: {fileID: -553155068816023486, guid: 2a06f1c34a5c35a40a41648b32c8bead, type: 3}
+      objectReference: {fileID: -6810642566667804811, guid: d1a30c5f43edd864ba6f8aadcba3d48e, type: 3}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[9].m_Data
       value: 
-      objectReference: {fileID: 7134464221643803864, guid: a7859ea7f1fdcc34eb8fa47c5315e324, type: 3}
+      objectReference: {fileID: -553155068816023486, guid: 2a06f1c34a5c35a40a41648b32c8bead, type: 3}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileColorArray.Array.data[0].m_Data.a
       value: 1
@@ -9627,7 +9709,7 @@ PrefabInstance:
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[16].m_Data
       value: 
-      objectReference: {fileID: 0}
+      objectReference: {fileID: 7134464221643803864, guid: a7859ea7f1fdcc34eb8fa47c5315e324, type: 3}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[17].m_Data
       value: 
@@ -10258,7 +10340,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[5].m_RefCount
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[6].m_RefCount
@@ -10302,7 +10384,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[16].m_RefCount
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_TileSpriteArray.Array.data[17].m_RefCount
@@ -10962,7 +11044,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[31].second.m_TileSpriteIndex
-      value: 9
+      value: 16
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[32].second.m_TileMatrixIndex
@@ -10986,7 +11068,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[34].second.m_TileSpriteIndex
-      value: 8
+      value: 9
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[35].second.m_TileMatrixIndex
@@ -11058,7 +11140,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[43].second.m_TileSpriteIndex
-      value: 6
+      value: 8
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[44].second.m_TileMatrixIndex
@@ -11226,7 +11308,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[64].second.m_TileSpriteIndex
-      value: 5
+      value: 6
       objectReference: {fileID: 0}
     - target: {fileID: 7880194221786092786, guid: 3f6187472fefc4140bddf113d99ea2e7, type: 3}
       propertyPath: m_Tiles.Array.data[65].second.m_TileMatrixIndex
@@ -11977,7 +12059,7 @@ Transform:
   m_GameObject: {fileID: 1887180984}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.24, y: -2.02, z: 0}
+  m_LocalPosition: {x: -0.24, y: -1.61, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -11997,7 +12079,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Rope
   _ropeNodePrefab: {fileID: 1760247109146243172, guid: 355985879f0eecd499b76ed012c8b380, type: 3}
   _startAnchor: {fileID: 1887180987}
-  _endObject: {fileID: 878445733}
+  _cableEnd: {fileID: 878445734}
   _linkCount: 13
   _ropeLength: 12.89
   _obstacleLayers:
@@ -12005,6 +12087,7 @@ MonoBehaviour:
     m_Bits: 512
   _radius: 0.05
   _reelSpeed: 8
+  _tighteningSpeed: 18
 --- !u!120 &1887180989
 LineRenderer:
   serializedVersion: 2

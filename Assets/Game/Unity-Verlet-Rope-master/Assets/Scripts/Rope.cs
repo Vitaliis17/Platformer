@@ -5,62 +5,95 @@ using UnityEngine;
 [RequireComponent(typeof(LineRenderer))]
 public sealed class Rope : MonoBehaviour
 {
+    private const float PositionToleranceSquared = 0.000001f;
+    private const float BendSpacingSquared = 0.00000001f;
+    private const float MinimumCastDistance = 0.00001f;
+    private const float MinimumVisibleLength = 0.001f;
+    private const float RetractedTipTolerance = 0.001f;
+
     [SerializeField] private Transform _ropeNodePrefab;
+
     [SerializeField] private Transform _startAnchor;
-    [SerializeField] private Transform _endObject;
+    [SerializeField] private CableEnd _cableEnd;
+
     [SerializeField, Min(1)] private int _linkCount = 13;
     [SerializeField, Min(0.01f)] private float _ropeLength = 12.89f;
+
     [SerializeField] private LayerMask _obstacleLayers;
+
     [SerializeField, Min(0.01f)] private float _radius = 0.05f;
     [SerializeField, Min(0.1f)] private float _reelSpeed = 8f;
 
-    // Static socket, followed by bends in the order the player made them.
+    [SerializeField, Min(0.1f)] private float _tighteningSpeed = 18f;
+
+    // The path starts at the anchor and stores bends. The moving tip is separate.
     private readonly List<Vector2> _path = new();
-    private readonly RaycastHit2D[] _hit = new RaycastHit2D[1];
-    private ContactFilter2D _ground;
+    private readonly RaycastHit2D[] _obstacleHits = new RaycastHit2D[1];
+    private ContactFilter2D _obstacleFilter;
     private Transform[] _nodes;
-    private LineRenderer _line;
+    private LineRenderer _lineRenderer;
     private Vector2 _tip;
     private Transform _attachment;
     private Rigidbody2D _carrier;
-    private bool _pickingUp;
+    private bool _isPickingUp;
+
     public bool IsAttached => _attachment != null;
+
+    private Vector2 LastPathPoint => _path[_path.Count - 1];
 
     private void Awake()
     {
-        if (!_startAnchor) _startAnchor = transform;
-        _line = GetComponent<LineRenderer>();
-        _line.useWorldSpace = true;
-        _line.startWidth = _line.endWidth = _radius * 2f;
-        _line.numCornerVertices = 3;
-        _line.numCapVertices = 3;
-        _line.positionCount = 0;
-        _ground = new ContactFilter2D { useTriggers = false };
-        _ground.SetLayerMask(_obstacleLayers);
+        _lineRenderer = GetComponent<LineRenderer>();
+
+        _lineRenderer.useWorldSpace = true;
+
+        _lineRenderer.startWidth = _radius * 2f;
+        _lineRenderer.endWidth = _radius * 2f;
+
+        _lineRenderer.numCornerVertices = 3;
+        _lineRenderer.numCapVertices = 3;
+        _lineRenderer.positionCount = 0;
+
+        _obstacleFilter = new ContactFilter2D { useTriggers = false };
+
+        _obstacleFilter.SetLayerMask(_obstacleLayers);
+
         _tip = _startAnchor.position;
         _path.Add(_tip);
+
         _nodes = new Transform[Mathf.Max(1, _linkCount)];
-        if (_ropeNodePrefab)
+
+        for (int index = 0; index < _nodes.Length; index++)
         {
-            for (int i = 0; i < _nodes.Length; i++)
-            {
-                _nodes[i] = Instantiate(_ropeNodePrefab, transform);
-                _nodes[i].gameObject.SetActive(false);
-            }
+            _nodes[index] = Instantiate(_ropeNodePrefab, transform);
+            _nodes[index].gameObject.SetActive(false);
         }
-        Draw();
+
+        UpdateView();
+    }
+
+    private void FixedUpdate()
+    {
+        _path[0] = _startAnchor.position;
+
+        if (IsAttached && _carrier != null)
+            FollowAttachment();
+        else
+            Retract(_reelSpeed * Time.fixedDeltaTime);
+
+        UpdateView();
     }
 
     public bool TryAttach(Transform attachment, Rigidbody2D carrier)
     {
-        if (!isActiveAndEnabled || !attachment || !carrier || IsAttached ||
-            _path.Count != 1 || Vector2.Distance(_path[0], _tip) > 0.001f ||
-            Blocked(_tip, attachment.position))
+        if (isActiveAndEnabled == false || attachment == null || carrier == null || IsAttached ||
+            _path.Count != 1 || Vector2.Distance(_path[0], _tip) > RetractedTipTolerance || IsBlocked(_tip, attachment.position))
             return false;
 
         _attachment = attachment;
         _carrier = carrier;
-        _pickingUp = true;
+        _isPickingUp = true;
+
         return true;
     }
 
@@ -70,142 +103,223 @@ public sealed class Rope : MonoBehaviour
         _carrier = null;
     }
 
-    private void FixedUpdate()
+    private void FollowAttachment()
     {
-        _path[0] = _startAnchor.position;
-        if (!IsAttached || !_carrier)
-        {
-            Retract(_reelSpeed * Time.fixedDeltaTime);
-            Draw();
-            return;
-        }
+        Vector2 attachmentPosition = _attachment.position;
+        Vector2 desiredTip = _isPickingUp
+            ? Vector2.MoveTowards(_tip, attachmentPosition, _reelSpeed * Time.fixedDeltaTime)
+            : attachmentPosition;
+        MoveTipToward(desiredTip);
 
-        Vector2 target = _attachment.position;
-        Vector2 desired = _pickingUp
-            ? Vector2.MoveTowards(_tip, target, _reelSpeed * Time.fixedDeltaTime)
-            : target;
-        // Sample the actual hand movement. Each local path edit sweeps less
-        // than a cable radius, including during a fast jump around a ledge.
-        Vector2 origin = _tip;
-        int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(origin, desired) / (_radius * 0.5f)));
-        for (int i = 1; i <= steps; i++)
-        {
-            Vector2 next = Vector2.Lerp(origin, desired, i / (float)steps);
-            if (!Advance(next)) break;
-        }
-
-        if (_pickingUp && (_tip - desired).sqrMagnitude < 0.000001f && desired != target)
-        {
-            Draw();
+        if (_isPickingUp && (_tip - desiredTip).sqrMagnitude < PositionToleranceSquared && desiredTip != attachmentPosition)
             return;
+
+        _isPickingUp = false;
+        ConstrainCarrier(attachmentPosition);
+    }
+
+    private void MoveTipToward(Vector2 desiredTip)
+    {
+        Vector2 initialTip = _tip;
+
+        int stepCount = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(initialTip, desiredTip) / (_radius * 0.5f)));
+
+        for (int index = 1; index <= stepCount; index++)
+        {
+            Vector2 nextTip = Vector2.Lerp(initialTip, desiredTip, index / (float)stepCount);
+
+            if (TryMoveTip(nextTip, _tighteningSpeed * Time.fixedDeltaTime / stepCount) == false)
+                break;
         }
-        _pickingUp = false;
-        Vector2 correction = _tip - target;
-        if (correction.sqrMagnitude > 0.000001f)
+    }
+
+    private void ConstrainCarrier(Vector2 attachmentPosition)
+    {
+        Vector2 correction = _tip - attachmentPosition;
+
+        if (correction.sqrMagnitude > PositionToleranceSquared)
         {
             _carrier.position += correction;
-            Vector2 outward = -correction.normalized;
-            float speed = Vector2.Dot(_carrier.linearVelocity, outward);
-            if (speed > 0f) _carrier.linearVelocity -= outward * speed;
+            Vector2 outwardDirection = -correction.normalized;
+            float outwardSpeed = Vector2.Dot(_carrier.linearVelocity, outwardDirection);
+
+            if (outwardSpeed > 0f)
+                _carrier.linearVelocity -= outwardDirection * outwardSpeed;
         }
-        Draw();
     }
 
-    private bool Advance(Vector2 next)
+    private bool TryMoveTip(Vector2 nextTip, float tighteningDistance)
     {
-        if (Blocked(_tip, next)) return false;
-        Vector2 pivot = _path[_path.Count - 1];
-        if (Blocked(pivot, next) && (pivot - _tip).sqrMagnitude > 0.00000001f)
+        if (IsBlocked(_tip, nextTip))
+            return false;
+
+        Vector2 lastBend = LastPathPoint;
+
+        if (IsBlocked(lastBend, nextTip) && (lastBend - _tip).sqrMagnitude > BendSpacingSquared)
             _path.Add(_tip);
 
-        // Slide bends locally, staying on the side from which the cable arrived.
-        // A clear chord alone is insufficient: it could skip an entire platform.
-        float step = Mathf.Min(Vector2.Distance(next, _tip), _radius * 0.5f);
-        for (int i = _path.Count - 1; i > 0; i--)
-        {
-            Vector2 a = _path[i - 1];
-            Vector2 b = _path[i];
-            Vector2 c = i + 1 < _path.Count ? _path[i + 1] : next;
-            Vector2 ab = Vector2.MoveTowards(b, a, step);
-            Vector2 cb = Vector2.MoveTowards(b, c, step);
-            bool towardA = !Blocked(ab, c);
-            bool towardC = !Blocked(a, cb);
-            if (!towardA && !towardC) continue;
-            Vector2 bend = towardA && (!towardC || LengthVia(a, ab, c) <= LengthVia(a, cb, c)) ? ab : cb;
-            if (bend == a || bend == c) _path.RemoveAt(i);
-            else _path[i] = bend;
-        }
+        int passCount = Mathf.Max(1, Mathf.CeilToInt(tighteningDistance / (_radius * 0.5f)));
 
-        float remaining = Mathf.Max(0f, _ropeLength - WoundLength());
-        pivot = _path[_path.Count - 1];
-        _tip = pivot + Vector2.ClampMagnitude(next - pivot, remaining);
-        return (_tip - next).sqrMagnitude < 0.000001f;
+        for (int pass = 0; pass < passCount && _path.Count > 1; pass++)
+            TightenBends(nextTip, tighteningDistance / passCount);
+
+        float remainingLength = Mathf.Max(0f, _ropeLength - GetLengthToLastBend());
+        lastBend = LastPathPoint;
+        _tip = lastBend + Vector2.ClampMagnitude(nextTip - lastBend, remainingLength);
+
+        return (_tip - nextTip).sqrMagnitude < PositionToleranceSquared;
     }
 
-    private static float LengthVia(Vector2 a, Vector2 b, Vector2 c) =>
-        Vector2.Distance(a, b) + Vector2.Distance(b, c);
+    private void TightenBends(Vector2 nextTip, float step)
+    {
+        // Work back from the player so each bend sees its updated neighbour.
+        for (int index = _path.Count - 1; index > 0; index--)
+        {
+            Vector2 previousPoint = _path[index - 1];
+            Vector2 bendPoint = _path[index];
 
-    private float WoundLength()
+            Vector2 nextPoint = index + 1 < _path.Count ? _path[index + 1] : nextTip;
+            Vector2 chord = nextPoint - previousPoint;
+
+            float projection = chord.sqrMagnitude > PositionToleranceSquared
+                ? Mathf.Clamp01(Vector2.Dot(bendPoint - previousPoint, chord) / chord.sqrMagnitude) : 0f;
+
+            Vector2 pointOnChord = previousPoint + chord * projection;
+            Vector2 pulledBend = Vector2.MoveTowards(bendPoint, pointOnChord, step);
+
+            if (!IsBlocked(bendPoint, pulledBend) &&
+                !IsBlocked(previousPoint, pulledBend) &&
+                !IsBlocked(pulledBend, nextPoint))
+            {
+                if (pulledBend == pointOnChord && IsBlocked(previousPoint, nextPoint) == false)
+                    _path.RemoveAt(index);
+                else
+                    _path[index] = pulledBend;
+
+                continue;
+            }
+
+            // At an obstacle, try sliding along either existing segment.
+            Vector2 bendTowardPrevious = Vector2.MoveTowards(bendPoint, previousPoint, step);
+            Vector2 bendTowardNext = Vector2.MoveTowards(bendPoint, nextPoint, step);
+
+            bool canSlideTowardPrevious = IsBlocked(bendTowardPrevious, nextPoint) == false;
+            bool canSlideTowardNext = IsBlocked(previousPoint, bendTowardNext) == false;
+
+            if (canSlideTowardPrevious == false && canSlideTowardNext == false)
+                continue;
+
+            bool preferPrevious = canSlideTowardPrevious &&
+                (!canSlideTowardNext ||
+                 GetLengthThroughBend(previousPoint, bendTowardPrevious, nextPoint) <=
+                 GetLengthThroughBend(previousPoint, bendTowardNext, nextPoint));
+            Vector2 newBend = preferPrevious ? bendTowardPrevious : bendTowardNext;
+
+            if (newBend == previousPoint || newBend == nextPoint)
+                _path.RemoveAt(index);
+            else
+                _path[index] = newBend;
+        }
+    }
+
+    private static float GetLengthThroughBend(Vector2 previousPoint, Vector2 bendPoint, Vector2 nextPoint) =>
+        Vector2.Distance(previousPoint, bendPoint) + Vector2.Distance(bendPoint, nextPoint);
+
+    private float GetLengthToLastBend()
     {
         float length = 0f;
-        for (int i = 1; i < _path.Count; i++)
-            length += Vector2.Distance(_path[i - 1], _path[i]);
+
+        for (int index = 1; index < _path.Count; index++)
+            length += Vector2.Distance(_path[index - 1], _path[index]);
+
         return length;
     }
 
-    private bool Blocked(Vector2 from, Vector2 to)
+    private bool IsBlocked(Vector2 segmentStart, Vector2 segmentEnd)
     {
-        Vector2 delta = to - from;
+        Vector2 delta = segmentEnd - segmentStart;
         float distance = delta.magnitude;
-        return distance > 0.00001f &&
-            Physics2D.CircleCast(from, _radius, delta / distance, _ground, _hit, distance) > 0;
+
+        return distance > MinimumCastDistance &&
+            Physics2D.CircleCast(segmentStart, _radius, delta / distance, _obstacleFilter, _obstacleHits, distance) > 0;
     }
 
     private void Retract(float distance)
     {
         while (_path.Count > 0)
         {
-            int last = _path.Count - 1;
-            float segment = Vector2.Distance(_tip, _path[last]);
-            _tip = Vector2.MoveTowards(_tip, _path[last], distance);
-            if (distance < segment || last == 0) break;
-            distance -= segment;
-            _path.RemoveAt(last);
+            int lastPointIndex = _path.Count - 1;
+            float segmentLength = Vector2.Distance(_tip, _path[lastPointIndex]);
+
+            _tip = Vector2.MoveTowards(_tip, _path[lastPointIndex], distance);
+
+            if (distance < segmentLength || lastPointIndex == 0)
+                break;
+
+            distance -= segmentLength;
+
+            _path.RemoveAt(lastPointIndex);
         }
     }
 
-    private Vector3 World(Vector2 p) => new(p.x, p.y, _startAnchor.position.z);
+    private Vector3 ToWorldPosition(Vector2 point)
+        => new(point.x, point.y, _startAnchor.position.z);
 
-    private void Draw()
+    private void UpdateView()
     {
-        if (_endObject) _endObject.position = World(_tip);
-        float length = WoundLength() + Vector2.Distance(_path[_path.Count - 1], _tip);
-        bool visible = length > 0.001f;
-        _line.positionCount = visible ? _path.Count + 1 : 0;
-        if (visible)
-        {
-            for (int i = 0; i < _path.Count; i++) _line.SetPosition(i, World(_path[i]));
-            _line.SetPosition(_path.Count, World(_tip));
-        }
+        _cableEnd.transform.position = ToWorldPosition(_tip);
 
-        // Nodes emerge from the socket with fixed spacing measured from the tip.
-        int segment = _path.Count - 1;
-        Vector2 from = _tip;
-        float walked = 0f;
-        for (int i = 0; i < _nodes.Length; i++)
+        float length = GetLengthToLastBend() + Vector2.Distance(LastPathPoint, _tip);
+        bool showRope = length > MinimumVisibleLength;
+
+        UpdateLine(showRope);
+        UpdateNodes(length, showRope);
+    }
+
+    private void UpdateLine(bool showRope)
+    {
+        _lineRenderer.positionCount = showRope ? _path.Count + 1 : 0;
+
+        if (showRope)
         {
-            Transform node = _nodes[i];
-            if (!node) continue;
-            float at = i * (_ropeLength / _nodes.Length);
-            bool shown = visible && at < length;
-            if (node.gameObject.activeSelf != shown) node.gameObject.SetActive(shown);
-            if (!shown) continue;
-            while (segment > 0 && walked + Vector2.Distance(from, _path[segment]) < at)
+            for (int index = 0; index < _path.Count; index++)
+                _lineRenderer.SetPosition(index, ToWorldPosition(_path[index]));
+
+            _lineRenderer.SetPosition(_path.Count, ToWorldPosition(_tip));
+        }
+    }
+
+    private void UpdateNodes(float length, bool showRope)
+    {
+        // Place the nodes at fixed intervals, measured back from the loose end.
+        int segmentIndex = _path.Count - 1;
+        Vector2 segmentStart = _tip;
+        float distanceFromTip = 0f;
+
+        for (int index = 0; index < _nodes.Length; index++)
+        {
+            Transform node = _nodes[index];
+
+            if (!node)
+                continue;
+
+            float nodeDistance = index * (_ropeLength / _nodes.Length);
+            bool showNode = showRope && nodeDistance < length;
+
+            if (node.gameObject.activeSelf != showNode)
+                node.gameObject.SetActive(showNode);
+
+            if (!showNode)
+                continue;
+
+            while (segmentIndex > 0 && distanceFromTip + Vector2.Distance(segmentStart, _path[segmentIndex]) < nodeDistance)
             {
-                walked += Vector2.Distance(from, _path[segment]);
-                from = _path[segment--];
+                distanceFromTip += Vector2.Distance(segmentStart, _path[segmentIndex]);
+                segmentStart = _path[segmentIndex];
+                segmentIndex--;
             }
-            node.position = World(Vector2.MoveTowards(from, _path[segment], at - walked));
+
+            node.position = ToWorldPosition(Vector2.MoveTowards(segmentStart, _path[segmentIndex], nodeDistance - distanceFromTip));
         }
     }
 }

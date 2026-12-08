@@ -8,6 +8,7 @@ public static class IdNames
 
     public const string Key = nameof(Key);
     public const string Box = nameof(Box);
+    public const string CableEnd = nameof(CableEnd);
     public const string OpenDoor = nameof(OpenDoor);
 
     public const string Laser = nameof(Laser);

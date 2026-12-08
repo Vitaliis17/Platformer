@@ -5,6 +5,7 @@ public class InteractableObjectsInstaller : MonoInstaller
 {
     [SerializeField] private RigidbodyData _keyData;
     [SerializeField] private RigidbodyData _boxData;
+    [SerializeField] private RigidbodyData _cableEndData;
 
     public override void InstallBindings()
     {
@@ -12,6 +13,7 @@ public class InteractableObjectsInstaller : MonoInstaller
         BindBox();
         BindCloseDoor();
         BindOpenDoor();
+        BindCableEnd();
     }
 
     private void BindKey()
@@ -35,6 +37,17 @@ public class InteractableObjectsInstaller : MonoInstaller
             .WhenInjectedInto<Box>();
 
         Container.Bind<IHaveRigidbody>().WithId(IdNames.Box).FromMethod(ctx => ctx.Container.Resolve<Box>()).AsCached();
+    }
+
+    private void BindCableEnd()
+    {
+        Container.Bind<CableEnd>().FromComponentInHierarchy().AsSingle();
+
+        Container.Bind<RigidbodyData>().WithId(IdNames.CableEnd).FromInstance(_cableEndData).AsCached();
+        Container.Bind<IRigidbodyData>().FromMethod(ctx => ctx.Container.ResolveId<RigidbodyData>(IdNames.CableEnd)).AsCached()
+            .WhenInjectedInto<CableEnd>();
+
+        Container.Bind<IHaveRigidbody>().WithId(IdNames.CableEnd).FromMethod(ctx => ctx.Container.Resolve<CableEnd>()).AsCached();
     }
 
     private void BindCloseDoor()
