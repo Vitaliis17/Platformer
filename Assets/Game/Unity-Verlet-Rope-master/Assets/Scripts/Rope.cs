@@ -16,7 +16,6 @@ public sealed class Rope : MonoBehaviour
     [SerializeField] private Transform _startAnchor;
     [SerializeField] private CableEnd _cableEnd;
 
-    [SerializeField, Min(1)] private int _linkCount = 13;
     [SerializeField, Min(0.01f)] private float _ropeLength = 12.89f;
 
     [SerializeField] private LayerMask _obstacleLayers;
@@ -30,7 +29,6 @@ public sealed class Rope : MonoBehaviour
     private readonly List<Vector2> _path = new();
     private readonly RaycastHit2D[] _obstacleHits = new RaycastHit2D[1];
     private ContactFilter2D _obstacleFilter;
-    private Transform[] _nodes;
     private LineRenderer _lineRenderer;
     private Vector2 _tip;
     private Transform _attachment;
@@ -60,14 +58,6 @@ public sealed class Rope : MonoBehaviour
 
         _tip = _startAnchor.position;
         _path.Add(_tip);
-
-        _nodes = new Transform[Mathf.Max(1, _linkCount)];
-
-        for (int index = 0; index < _nodes.Length; index++)
-        {
-            _nodes[index] = Instantiate(_ropeNodePrefab, transform);
-            _nodes[index].gameObject.SetActive(false);
-        }
 
         UpdateView();
     }
@@ -273,7 +263,6 @@ public sealed class Rope : MonoBehaviour
         bool showRope = length > MinimumVisibleLength;
 
         UpdateLine(showRope);
-        UpdateNodes(length, showRope);
     }
 
     private void UpdateLine(bool showRope)
@@ -286,40 +275,6 @@ public sealed class Rope : MonoBehaviour
                 _lineRenderer.SetPosition(index, ToWorldPosition(_path[index]));
 
             _lineRenderer.SetPosition(_path.Count, ToWorldPosition(_tip));
-        }
-    }
-
-    private void UpdateNodes(float length, bool showRope)
-    {
-        // Place the nodes at fixed intervals, measured back from the loose end.
-        int segmentIndex = _path.Count - 1;
-        Vector2 segmentStart = _tip;
-        float distanceFromTip = 0f;
-
-        for (int index = 0; index < _nodes.Length; index++)
-        {
-            Transform node = _nodes[index];
-
-            if (!node)
-                continue;
-
-            float nodeDistance = index * (_ropeLength / _nodes.Length);
-            bool showNode = showRope && nodeDistance < length;
-
-            if (node.gameObject.activeSelf != showNode)
-                node.gameObject.SetActive(showNode);
-
-            if (!showNode)
-                continue;
-
-            while (segmentIndex > 0 && distanceFromTip + Vector2.Distance(segmentStart, _path[segmentIndex]) < nodeDistance)
-            {
-                distanceFromTip += Vector2.Distance(segmentStart, _path[segmentIndex]);
-                segmentStart = _path[segmentIndex];
-                segmentIndex--;
-            }
-
-            node.position = ToWorldPosition(Vector2.MoveTowards(segmentStart, _path[segmentIndex], nodeDistance - distanceFromTip));
         }
     }
 }

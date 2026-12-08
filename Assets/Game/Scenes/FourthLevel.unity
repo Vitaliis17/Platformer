@@ -12080,8 +12080,7 @@ MonoBehaviour:
   _ropeNodePrefab: {fileID: 1760247109146243172, guid: 355985879f0eecd499b76ed012c8b380, type: 3}
   _startAnchor: {fileID: 1887180987}
   _cableEnd: {fileID: 878445734}
-  _linkCount: 13
-  _ropeLength: 12.89
+  _ropeLength: 28.6
   _obstacleLayers:
     serializedVersion: 2
     m_Bits: 512
