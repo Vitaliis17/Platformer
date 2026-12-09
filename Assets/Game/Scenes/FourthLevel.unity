@@ -1461,6 +1461,37 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: 3f010b4ea387d8246a753cf9047bc9dd, type: 3}
+--- !u!1 &798786126
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 798786127}
+  m_Layer: 0
+  m_Name: InteractingPoint
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &798786127
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 798786126}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &834932429
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1619,7 +1650,7 @@ GameObject:
   - component: {fileID: 878445736}
   - component: {fileID: 878445735}
   - component: {fileID: 878445734}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: CableEnd
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -1635,7 +1666,7 @@ Transform:
   m_GameObject: {fileID: 878445730}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.24, y: -2.26, z: 0}
+  m_LocalPosition: {x: 0, y: -2.02, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
@@ -1653,6 +1684,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 0e97639472a9bfa41bbabfab36a3ce00, type: 3}
   m_Name: 
   m_EditorClassIdentifier: GameLogic::CableEnd
+  IsTransferring: 1
+  IsContained: 0
 --- !u!58 &878445735
 CircleCollider2D:
   m_ObjectHideFlags: 0
@@ -1688,7 +1721,7 @@ CircleCollider2D:
   m_CompositeOperation: 0
   m_CompositeOrder: 0
   m_Offset: {x: 0, y: 0}
-  m_Radius: 0.5
+  m_Radius: 0.37
 --- !u!50 &878445736
 Rigidbody2D:
   serializedVersion: 5
@@ -2044,6 +2077,10 @@ PrefabInstance:
       value: 
       objectReference: {fileID: 2080730297}
     - target: {fileID: 190916509614836387, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
+      propertyPath: _interactionPoint
+      value: 
+      objectReference: {fileID: 798786127}
+    - target: {fileID: 190916509614836387, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
       propertyPath: _inventoryContainer
       value: 
       objectReference: {fileID: 2080730298}
@@ -2063,6 +2100,10 @@ PrefabInstance:
       propertyPath: _cableEndData
       value: 
       objectReference: {fileID: 11400000, guid: 021e6faa1006c1d49af3e4be900fe791, type: 2}
+    - target: {fileID: 5091135270989952294, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
+      propertyPath: _interactionPoint
+      value: 
+      objectReference: {fileID: 798786127}
     - target: {fileID: 5260387747970748186, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
       propertyPath: _gameOverPanel
       value: 
@@ -12301,7 +12342,7 @@ MonoBehaviour:
   _ropeNodePrefab: {fileID: 1760247109146243172, guid: 355985879f0eecd499b76ed012c8b380, type: 3}
   _startAnchor: {fileID: 1887180987}
   _cableEnd: {fileID: 878445734}
-  _ropeLength: 28.6
+  _ropeLength: 30
   _obstacleLayers:
     serializedVersion: 2
     m_Bits: 512
@@ -13029,3 +13070,4 @@ SceneRoots:
   - {fileID: 1238276980}
   - {fileID: 1171981612}
   - {fileID: 551059655}
+  - {fileID: 798786127}

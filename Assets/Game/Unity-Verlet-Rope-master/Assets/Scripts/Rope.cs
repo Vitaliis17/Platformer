@@ -16,7 +16,7 @@ public sealed class Rope : MonoBehaviour
     [SerializeField] private Transform _startAnchor;
     [SerializeField] private CableEnd _cableEnd;
 
-    [SerializeField, Min(0.01f)] private float _ropeLength = 12.89f;
+    [SerializeField, Min(0.01f)] private float _ropeLength = 13f;
 
     [SerializeField] private LayerMask _obstacleLayers;
 
@@ -56,19 +56,24 @@ public sealed class Rope : MonoBehaviour
         _obstacleFilter.SetLayerMask(_obstacleLayers);
 
         _tip = _startAnchor.position;
-        _path.Add(_tip);
 
+        _path.Add(_tip);
+        FollowAttachment();
         UpdateView();
     }
 
     private void FixedUpdate()
     {
-        _path[0] = _startAnchor.position;
+        //_path[0] = _startAnchor.position;
 
-        if (IsAttached && _carrier != null)
-            FollowAttachment();
-        else
-            Retract(_reelSpeed * Time.fixedDeltaTime);
+        //if (IsAttached && _carrier != null)
+        FollowAttachment();
+        //else if ((IsAttached == false || _carrier == null) && _cableEnd.IsTransferring == false)
+        //    Retract(_reelSpeed * Time.fixedDeltaTime);
+        //else
+        //{
+        //    return;
+        //}
 
         UpdateView();
     }
@@ -94,17 +99,17 @@ public sealed class Rope : MonoBehaviour
 
     private void FollowAttachment()
     {
-        Vector2 attachmentPosition = _attachment.position;
-        Vector2 desiredTip = _isPickingUp
-            ? Vector2.MoveTowards(_tip, attachmentPosition, _reelSpeed * Time.fixedDeltaTime)
-            : attachmentPosition;
+        Vector2 attachmentPosition = _cableEnd.transform.position;
+
+        Vector2 desiredTip = attachmentPosition;
+        //Vector2 desiredTip = _isPickingUp
+        //    ? Vector2.MoveTowards(_tip, attachmentPosition, _reelSpeed * Time.fixedDeltaTime)
+        //    : attachmentPosition;
+
         MoveTipToward(desiredTip);
 
-        if (_isPickingUp && (_tip - desiredTip).sqrMagnitude < PositionToleranceSquared && desiredTip != attachmentPosition)
-            return;
-
         _isPickingUp = false;
-        ConstrainCarrier(attachmentPosition);
+        //ConstrainCarrier(attachmentPosition);
     }
 
     private void MoveTipToward(Vector2 desiredTip)
@@ -112,7 +117,7 @@ public sealed class Rope : MonoBehaviour
         Vector2 initialTip = _tip;
 
         int stepCount = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(initialTip, desiredTip) / (_radius * 0.5f)));
-
+        
         for (int index = 1; index <= stepCount; index++)
         {
             Vector2 nextTip = Vector2.Lerp(initialTip, desiredTip, index / (float)stepCount);
@@ -176,9 +181,9 @@ public sealed class Rope : MonoBehaviour
             Vector2 pointOnChord = previousPoint + chord * projection;
             Vector2 pulledBend = Vector2.MoveTowards(bendPoint, pointOnChord, step);
 
-            if (!IsBlocked(bendPoint, pulledBend) &&
-                !IsBlocked(previousPoint, pulledBend) &&
-                !IsBlocked(pulledBend, nextPoint))
+            if (IsBlocked(bendPoint, pulledBend) == false &&
+                IsBlocked(previousPoint, pulledBend) == false &&
+                IsBlocked(pulledBend, nextPoint) == false)
             {
                 if (pulledBend == pointOnChord && IsBlocked(previousPoint, nextPoint) == false)
                     _path.RemoveAt(index);
@@ -268,12 +273,12 @@ public sealed class Rope : MonoBehaviour
     {
         _lineRenderer.positionCount = showRope ? _path.Count + 1 : 0;
 
-        if (showRope)
-        {
-            for (int index = 0; index < _path.Count; index++)
-                _lineRenderer.SetPosition(index, ToWorldPosition(_path[index]));
+        if (showRope == false)
+            return;
 
-            _lineRenderer.SetPosition(_path.Count, ToWorldPosition(_tip));
-        }
+        for (int index = 0; index < _path.Count; index++)
+            _lineRenderer.SetPosition(index, ToWorldPosition(_path[index]));
+
+        _lineRenderer.SetPosition(_path.Count, ToWorldPosition(_tip));
     }
 }
