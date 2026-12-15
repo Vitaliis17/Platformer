@@ -18,6 +18,8 @@ Unity 6000.2.15f1, new Input System, Zenject, R3, Addressables
 
 ![Уровень1](Screenshots/FirstLevel.jpg)
 ![Уровень2](Screenshots/SecondLevel.jpg)
+![Уровень3](Screenshots/ThirdLevel.jpg).
+![Уровень3](Screenshots/ThirdLevel2.jpg)
 
 ## Билд
 
