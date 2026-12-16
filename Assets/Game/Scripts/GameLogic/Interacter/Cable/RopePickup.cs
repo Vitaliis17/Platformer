@@ -1,43 +1,51 @@
 using UnityEngine;
 
 [RequireComponent(typeof(Collider2D))]
-public sealed class RopePickup : MonoBehaviour, IInteractable
+public sealed class RopePickup : MonoBehaviour, ICableSource
 {
     [SerializeField] private Rope _rope;
-    [SerializeField] private Transform _playerAttachment;
+    [SerializeField] private MonoBehaviour _button;
 
-    private Rigidbody2D _nearbyPlayer;
+    public Vector2 Position => transform.position;
 
-    private void OnTriggerEnter2D(Collider2D otherCollider)
+    public ICable Cable
     {
-        Rigidbody2D playerBody = otherCollider.attachedRigidbody;
-
-        if (playerBody.TryGetComponent(out IInteracter interacter) == false)
-            return;
-
-        _nearbyPlayer = playerBody;
-
-        if (_rope.IsAttached == false)
-            interacter.Interact(this);
+        get
+        {
+            Component host = _rope != null ? _rope : this;
+            return host.TryGetComponent(out ICable cable) ? cable : null;
+        }
     }
 
-    private void OnTriggerExit2D(Collider2D otherCollider)
+    public bool TryTake(out ITransferable end)
     {
-        if (otherCollider.attachedRigidbody == _nearbyPlayer)
-            _nearbyPlayer = null;
+        end = null;
+        ICable cable = Cable;
+        if (cable == null || cable.State != CableState.Inactive)
+            return false;
+
+        ICableButton button = _button != null ? _button as ICableButton : GetComponentInParent<ICableButton>();
+        if (button == null || !cable.TryBegin(button))
+            return false;
+
+        end = cable.End;
+        return true;
     }
 
-    public void Interact()
-    {
-        if (_nearbyPlayer == null)
-            return;
-
-        Rigidbody2D attachmentBody = _playerAttachment.GetComponentInParent<Rigidbody2D>();
-        Transform attachmentPoint = attachmentBody == _nearbyPlayer ? _playerAttachment : _nearbyPlayer.transform;
-
-        _rope.TryAttach(attachmentPoint, _nearbyPlayer);
-    }
-
+    // The prototype scene still references this method from a serialized UI event.
     public void Release()
-        => _rope.Release();
+    {
+        if (_rope != null && Cable == null)
+            _rope.Release();
+    }
+
+    public bool TryRecall()
+    {
+        ICable cable = Cable;
+        if (cable == null || (cable.State != CableState.Carried && cable.State != CableState.Connected))
+            return false;
+
+        cable.ReturnToSource();
+        return true;
+    }
 }

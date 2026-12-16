@@ -3,7 +3,7 @@ using System;
 using UnityEngine;
 using Zenject;
 
-public class RaycastPresenter : IInitializable, IDisposable
+public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 {
     [Inject] private ITouchReader _touchReader;
     [Inject] private IHoldReader _holdReader;
@@ -12,6 +12,8 @@ public class RaycastPresenter : IInitializable, IDisposable
 
     [Inject] private IRaycaster<ITransferable> _transferableRaycaster;
     [Inject] private IRaycaster<IInventoryContainer> _inventoryContainerRaycaster;
+    [Inject] private IRaycaster<ICableSource> _sourceRaycaster;
+    [Inject] private IRaycaster<ICableSocket> _socketRaycaster;
 
     [Inject] private ITransferator<ITransferable> _transferator;
 
@@ -19,121 +21,200 @@ public class RaycastPresenter : IInitializable, IDisposable
     [Inject] private IInventoryContainer _inventoryContainer;
 
     private bool _isPressing;
-
-    private DisposableBag _bag;
+    private IDisposable _pressSubscription;
 
     public void Initialize()
-    {
-        SubscribeGettingContainerItem();
-        SubscribeSettingContainerItem();
-
-        SubscribeGettingItem();
-        SubscribeTransferItem();
-    }
+        => _pressSubscription = _touchReader.PressChanged.Subscribe(OnPressChanged);
 
     public void Dispose()
     {
+        _pressSubscription?.Dispose();
         _container.Dispose();
-        _bag.Dispose();
     }
 
-    private bool IsInventoryContanerItem(ITransferable transferable)
+    public void FixedTick()
     {
-        IInventoryContainer container = _inventoryContainerRaycaster.Raycast();
-
-        if (container == null)
-            return false;
-
-        return container.IsEqual(transferable);
+        if (_isPressing && !_container.IsEmpty())
+            TransferHeld(_holdReader.HoldChanged.CurrentValue);
     }
 
-    private bool TrySetInventoryContainer()
+    private void TransferHeld(Vector2 pixelPosition)
     {
-        if (_container.IsEmpty())
-            return false;
+        ITransferable item = _container.Get();
+        if (item is ICableHandle handle && handle.Cable?.State != CableState.Held)
+            return;
 
-        IInventoryContainer inventoryContainer = _inventoryContainerRaycaster.Raycast();
+        Vector2 worldPosition = _transferator.TranslatePixelPosition(pixelPosition);
+        Vector2 targetPosition = _zoneChecker.ReadPoint(_origin.Position, worldPosition);
+        _transferator.Transfer(targetPosition, item);
+    }
 
-        if (inventoryContainer == null || inventoryContainer.IsEmpty() == false)
-            return false;
+    private void OnPressChanged(bool isPressed)
+    {
+        if (isPressed == _isPressing)
+            return;
 
-        ITransferable transferable = _container.Get();
-        transferable.TurnOnTrigger();
+        _isPressing = isPressed;
+        if (isPressed)
+        {
+            if (_container.IsEmpty())
+                TakeItem();
+        }
+        else if (!_container.IsEmpty())
+        {
+            ReleaseItem();
+        }
+    }
 
-        if (transferable is CableEnd end)
-            end.IsContained = true;
+    private void TakeItem()
+    {
+        ICableSource source = _sourceRaycaster.Raycast();
+        if (source != null)
+        {
+            ICable cable = source.Cable;
+            if (cable != null && IsInside(source.Position))
+            {
+                if (cable.State == CableState.Inactive && source.TryTake(out ITransferable end))
+                    _container.Set(end);
+                else if (cable.State is CableState.Carried or CableState.Connected)
+                    source.TryRecall();
+            }
 
-        inventoryContainer.Set(transferable);
+            return;
+        }
+
+        ICableSocket socket = _socketRaycaster.Raycast();
+        if (socket?.Occupant is ICable connected)
+        {
+            if (socket.ConnectionPoint != null && IsInside(socket.ConnectionPoint.position))
+                TryGrabCable(connected, CableState.Connected);
+
+            return;
+        }
+
+        IInventoryContainer inventory = _inventoryContainerRaycaster.Raycast();
+        ITransferable item = _transferableRaycaster.Raycast();
+
+        if (inventory != null && !inventory.IsEmpty())
+        {
+            ICableHandle carried = FindStoredHandle(inventory, item);
+            if (carried != null)
+            {
+                if (ReferenceEquals(inventory, _inventoryContainer))
+                    TryGrabCable(carried.Cable, CableState.Carried);
+
+                return;
+            }
+
+            // Keep the ordinary extraction sequence, including releasing the trigger before the item ray.
+            ITransferable extracted = inventory.Get();
+            extracted.TurnOffTrigger();
+            item = _transferableRaycaster.Raycast();
+        }
+
+        if (item == null || !IsInside(item.Position))
+            return;
+
+        if (item is ICableHandle handle)
+        {
+            ICable cable = handle.Cable;
+            if (cable?.State == CableState.Connected)
+                TryGrabCable(cable, CableState.Connected);
+            else if (cable?.State == CableState.Carried && _inventoryContainer.IsEqual(item))
+                TryGrabCable(cable, CableState.Carried);
+            return;
+        }
+
+        item.DisablePhysics();
+        _container.Set(item);
+    }
+
+    private static ICableHandle FindStoredHandle(IInventoryContainer inventory, ITransferable hit)
+    {
+        if (hit is ICableHandle handle && inventory.IsEqual(hit))
+            return handle;
+
+        if (inventory is Component component)
+        {
+            foreach (ICableHandle child in component.GetComponentsInChildren<ICableHandle>(true))
+            {
+                if (child is ITransferable item && inventory.IsEqual(item))
+                    return child;
+            }
+        }
+
+        return null;
+    }
+
+    private void TryGrabCable(ICable cable, CableState expectedState)
+    {
+        if (cable?.State == expectedState && IsInside(cable.End.Position) && cable.TryGrab())
+            _container.Set(cable.End);
+    }
+
+    private void ReleaseItem()
+    {
+        ITransferable item = _container.Get();
+        if (item is ICableHandle handle)
+        {
+            ICable cable = handle.Cable;
+            if (cable?.State == CableState.Held && !TryPlaceCable(cable, item.Rigidbody.position))
+                cable.ReturnToSource();
+        }
+        else
+        {
+            IInventoryContainer inventory = _inventoryContainerRaycaster.Raycast();
+            if (inventory != null && inventory.IsEmpty())
+            {
+                item.TurnOnTrigger();
+                inventory.Set(item);
+            }
+            else
+            {
+                item.EnablePhysics();
+            }
+        }
+
         _container.SetEmpty();
-
-        return true;
     }
 
-    private void SubscribeGettingContainerItem()
+    private bool TryPlaceCable(ICable cable, Vector2 endPosition)
     {
-        _bag.Add(_touchReader.PressChanged
-            .Where(isPressed => _isPressing == false && isPressed)
-            .Where(_ => _container == null || _container.IsEmpty())
-            .Select(_ => _inventoryContainerRaycaster.Raycast())
-            .Where(container => container != null && container.IsEmpty() == false)
-            .Subscribe(inventoryContainer =>
+        if (cable.Tracking != RopeTrackingState.Following)
+            return false;
+
+        ICableSocket socket = _socketRaycaster.Raycast();
+        if (socket != null)
+        {
+            return socket.Occupant == null &&
+                HasReachedTarget(socket, socket.ConnectionPoint, endPosition) &&
+                cable.TryDock(socket);
+        }
+
+        IInventoryContainer inventory = _inventoryContainerRaycaster.Raycast();
+        return inventory is Component slot && ReferenceEquals(inventory, _inventoryContainer) &&
+            inventory.IsEmpty() && HasReachedTarget(slot, slot.transform, endPosition) &&
+            cable.TryCarry(inventory, slot.transform);
+    }
+
+    private bool HasReachedTarget(object target, Transform mount, Vector2 endPosition)
+    {
+        if (mount == null || !IsInside(mount.position) || !IsInside(endPosition))
+            return false;
+
+        if (target is Component component)
+        {
+            foreach (Collider2D collider in component.GetComponents<Collider2D>())
             {
-                ITransferable transferable = inventoryContainer.Get();
+                if (collider.enabled && collider.OverlapPoint(endPosition))
+                    return true;
+            }
+        }
 
-                if (transferable is CableEnd end)
-                    end.IsContained = false;
-
-                transferable.TurnOffTrigger();
-            }));
+        const float positionTolerance = 0.001f;
+        return (endPosition - (Vector2)mount.position).sqrMagnitude <= positionTolerance * positionTolerance;
     }
 
-    private void SubscribeSettingContainerItem()
-    {
-        _bag.Add(_touchReader.PressChanged
-            .Where(isPressed => _isPressing && isPressed == false)
-            .Subscribe(isPressed =>
-            {
-                if (_container.IsEmpty() == false && TrySetInventoryContainer() == false)
-                {
-                    ITransferable interactable = _container.Get();
-                    interactable.EnablePhysics();
-                    _container.SetEmpty();
-                }
-
-                _isPressing = isPressed;
-            }));
-    }
-
-    private void SubscribeGettingItem()
-    {
-        Observable<bool> pressChanged = _touchReader.PressChanged
-            .Where(isPressed => _isPressing == false && isPressed);
-
-        _bag.Add(pressChanged
-            .Select(_ => _transferableRaycaster.Raycast())
-            .Where(transferable => transferable != null)
-            .Where(transferable => IsInventoryContanerItem(transferable) == false)
-            .Where(transferable => _zoneChecker.IsInside(_origin.Position, transferable.Position))
-            .Subscribe(transferable =>
-            {
-                transferable.DisablePhysics();
-
-                _container.Set(transferable);
-            }));
-
-        _bag.Add(pressChanged
-            .Subscribe(_ => _isPressing = true));
-    }
-
-    private void SubscribeTransferItem()
-    {
-        _bag.Add(_touchReader.PressChanged
-            .Where(isPressing => isPressing)
-            .Where(_ => _container.IsEmpty() == false)
-            .Select(_ => _holdReader.HoldChanged.CurrentValue)
-            .Select(pixelPosition => _transferator.TranslatePixelPosition(pixelPosition))
-            .Select(worldPosition => _zoneChecker.ReadPoint(_origin.Position, worldPosition))
-            .ThrottleFirst(TimeSpan.FromSeconds(Time.fixedDeltaTime))
-            .Subscribe(targetPosition => _transferator.Transfer(targetPosition, _container.Get())));
-    }
+    private bool IsInside(Vector2 position)
+        => _zoneChecker.IsInside(_origin.Position, position);
 }
