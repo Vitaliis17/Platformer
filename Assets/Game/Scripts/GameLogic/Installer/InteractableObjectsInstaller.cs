@@ -41,13 +41,8 @@ public class InteractableObjectsInstaller : MonoInstaller
 
     private void BindCableEnd()
     {
-        Container.Bind<CableEnd>().FromComponentInHierarchy().AsSingle();
-
-        Container.Bind<RigidbodyData>().WithId(IdNames.CableEnd).FromInstance(_cableEndData).AsCached();
-        Container.Bind<IRigidbodyData>().FromMethod(ctx => ctx.Container.ResolveId<RigidbodyData>(IdNames.CableEnd)).AsCached()
-            .WhenInjectedInto<CableEnd>();
-
-        Container.Bind<IHaveRigidbody>().WithId(IdNames.CableEnd).FromMethod(ctx => ctx.Container.Resolve<CableEnd>()).AsCached();
+        if (_cableEndData != null)
+            Container.Bind<IRigidbodyData>().FromInstance(_cableEndData).WhenInjectedInto<CableEnd>();
     }
 
     private void BindCloseDoor()
