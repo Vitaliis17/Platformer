@@ -10,7 +10,7 @@ public class RaycastPresenter : IInitializable, IDisposable
     [Inject] private IZoneChecker _zoneChecker;
     [Inject] private IHavePosition _origin;
 
-    [Inject] private IRaycaster<ITransferable> _interactableRaycaster;
+    [Inject] private IRaycaster<ITransferable> _transferableRaycaster;
     [Inject] private IRaycaster<IInventoryContainer> _inventoryContainerRaycaster;
 
     [Inject] private ITransferator<ITransferable> _transferator;
@@ -57,10 +57,13 @@ public class RaycastPresenter : IInitializable, IDisposable
         if (inventoryContainer == null || inventoryContainer.IsEmpty() == false)
             return false;
 
-        ITransferable interactable = _container.Get();
-        interactable.TurnOnTrigger();
+        ITransferable transferable = _container.Get();
+        transferable.TurnOnTrigger();
 
-        inventoryContainer.Set(interactable);
+        if (transferable is CableEnd end)
+            end.IsContained = true;
+
+        inventoryContainer.Set(transferable);
         _container.SetEmpty();
 
         return true;
@@ -75,8 +78,12 @@ public class RaycastPresenter : IInitializable, IDisposable
             .Where(container => container != null && container.IsEmpty() == false)
             .Subscribe(inventoryContainer =>
             {
-                ITransferable interactable = inventoryContainer.Get();
-                interactable.TurnOffTrigger();
+                ITransferable transferable = inventoryContainer.Get();
+
+                if (transferable is CableEnd end)
+                    end.IsContained = false;
+
+                transferable.TurnOffTrigger();
             }));
     }
 
@@ -103,14 +110,15 @@ public class RaycastPresenter : IInitializable, IDisposable
             .Where(isPressed => _isPressing == false && isPressed);
 
         _bag.Add(pressChanged
-            .Select(_ => _interactableRaycaster.Raycast())
-            .Where(interactable => interactable != null)
-            .Where(interactable => IsInventoryContanerItem(interactable) == false)
-            .Where(interactable => _zoneChecker.IsInside(_origin.Position, interactable.Position))
-            .Subscribe(interactable =>
+            .Select(_ => _transferableRaycaster.Raycast())
+            .Where(transferable => transferable != null)
+            .Where(transferable => IsInventoryContanerItem(transferable) == false)
+            .Where(transferable => _zoneChecker.IsInside(_origin.Position, transferable.Position))
+            .Subscribe(transferable =>
             {
-                interactable.DisablePhysics();
-                _container.Set(interactable);
+                transferable.DisablePhysics();
+
+                _container.Set(transferable);
             }));
 
         _bag.Add(pressChanged

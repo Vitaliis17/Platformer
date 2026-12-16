@@ -15,6 +15,11 @@ MonoBehaviour:
   m_GroupName: Default Local Group
   m_GUID: 60a144aaee485e84cb8f8d3ae8368a93
   m_SerializeEntries:
+  - m_GUID: 021e6faa1006c1d49af3e4be900fe791
+    m_Address: rigidbodyData/CableEnd
+    m_ReadOnly: 0
+    m_SerializedLabels: []
+    FlaggedDuringContentUpdateRestriction: 0
   - m_GUID: 0345635c63768ee4bba6e76a126fdcd0
     m_Address: door/openMid
     m_ReadOnly: 0

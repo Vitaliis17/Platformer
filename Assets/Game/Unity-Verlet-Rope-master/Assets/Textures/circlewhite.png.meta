@@ -1,9 +1,17 @@
 fileFormatVersion: 2
+<<<<<<< HEAD
 guid: 8ee07edef71d20845b9b61532ddc38d6
 TextureImporter:
   fileIDToRecycleName: {}
   externalObjects: {}
   serializedVersion: 9
+=======
+guid: 875029158f42b404d83f332a3ea62077
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
   mipmaps:
     mipMapMode: 0
     enableMipMap: 0
@@ -20,9 +28,18 @@ TextureImporter:
     externalNormalMap: 0
     heightScale: 0.25
     normalMapFilter: 0
+<<<<<<< HEAD
   isReadable: 0
   streamingMipmaps: 0
   streamingMipmapsPriority: 0
+=======
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
   grayScaleToAlpha: 0
   generateCubemap: 6
   cubemapConvolution: 0
@@ -31,9 +48,15 @@ TextureImporter:
   maxTextureSize: 2048
   textureSettings:
     serializedVersion: 2
+<<<<<<< HEAD
     filterMode: -1
     aniso: -1
     mipBias: -100
+=======
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     wrapU: 1
     wrapV: 1
     wrapW: 1
@@ -54,11 +77,25 @@ TextureImporter:
   textureType: 8
   textureShape: 1
   singleChannelComponent: 0
+<<<<<<< HEAD
   maxTextureSizeSet: 0
   compressionQualitySet: 0
   textureFormatSet: 0
   platformSettings:
   - serializedVersion: 2
+=======
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 1
+  swizzle: 50462976
+  cookieLightType: 1
+  platformSettings:
+  - serializedVersion: 4
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     buildTarget: DefaultTexturePlatform
     maxTextureSize: 2048
     resizeAlgorithm: 0
@@ -68,8 +105,15 @@ TextureImporter:
     crunchedCompression: 0
     allowsAlphaSplitting: 0
     overridden: 0
+<<<<<<< HEAD
     androidETC2FallbackOverride: 0
   - serializedVersion: 2
+=======
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 1
+  - serializedVersion: 4
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     buildTarget: Standalone
     maxTextureSize: 2048
     resizeAlgorithm: 0
@@ -79,8 +123,15 @@ TextureImporter:
     crunchedCompression: 0
     allowsAlphaSplitting: 0
     overridden: 0
+<<<<<<< HEAD
     androidETC2FallbackOverride: 0
   - serializedVersion: 2
+=======
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 1
+  - serializedVersion: 4
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     buildTarget: Android
     maxTextureSize: 2048
     resizeAlgorithm: 0
@@ -90,8 +141,15 @@ TextureImporter:
     crunchedCompression: 0
     allowsAlphaSplitting: 0
     overridden: 0
+<<<<<<< HEAD
     androidETC2FallbackOverride: 0
   - serializedVersion: 2
+=======
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 1
+  - serializedVersion: 4
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     buildTarget: WebGL
     maxTextureSize: 2048
     resizeAlgorithm: 0
@@ -101,21 +159,44 @@ TextureImporter:
     crunchedCompression: 0
     allowsAlphaSplitting: 0
     overridden: 0
+<<<<<<< HEAD
     androidETC2FallbackOverride: 0
+=======
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 1
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
   spriteSheet:
     serializedVersion: 2
     sprites: []
     outline: []
+<<<<<<< HEAD
     physicsShape: []
     bones: []
     spriteID: a6fb981aaee7d7f43a7ba7fc13a60778
+=======
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: a6fb981aaee7d7f43a7ba7fc13a60778
+    internalID: 0
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
     vertices: []
     indices: 
     edges: []
     weights: []
+<<<<<<< HEAD
   spritePackingTag: 
   pSDRemoveMatte: 0
   pSDShowRemoveMatteOption: 0
+=======
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable: {}
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+>>>>>>> 34bdab640b53d972c661c23567d38ff4895ca7cc
   userData: 
   assetBundleName: 
   assetBundleVariant: 

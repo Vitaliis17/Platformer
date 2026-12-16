@@ -14020,6 +14020,10 @@ PrefabInstance:
       propertyPath: _groundChecker
       value: 
       objectReference: {fileID: 1439710844}
+    - target: {fileID: 1075074851238728287, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
+      propertyPath: _cableEndData
+      value: 
+      objectReference: {fileID: 11400000, guid: 021e6faa1006c1d49af3e4be900fe791, type: 2}
     - target: {fileID: 1827361550556782610, guid: bab8a8b22226ad64f9f96da0db8032c6, type: 3}
       propertyPath: _cloud
       value: 
