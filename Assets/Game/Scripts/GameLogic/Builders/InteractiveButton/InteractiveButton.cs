@@ -1,36 +1,82 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Zenject;
 using Cysharp.Threading.Tasks;
 using R3;
 
 [RequireComponent(typeof(Collider2D))]
-public class InteractiveButton : MonoBehaviour
+public class InteractiveButton : MonoBehaviour, ICableButton
 {
     [Inject(Id = IdNames.Button)] private IHaveActivityWithEvent _activiter;
 
-    private int _collisionAmount = 0;
+    private readonly HashSet<Collider2D> _contacts = new();
+    private bool _started;
+
+    public bool IsPressed => _contacts.Count != 0;
+    public event Action<bool> PressedChanged;
 
     private void Start()
     {
-        _activiter.Deactivate();
-
         _activiter.Activated.Subscribe(_ => SetDeactivation().Forget()).AddTo(this);
+        _started = true;
+
+        if (IsPressed)
+            _activiter.Activate();
+        else
+            _activiter.Deactivate();
     }
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (_collisionAmount == 0)
-            _activiter.Activate();
+        if (!isActiveAndEnabled)
+            return;
 
-        _collisionAmount++;
+        bool wasPressed = IsPressed;
+        _contacts.Add(collision);
+        PublishChange(wasPressed);
     }
 
     private void OnTriggerExit2D(Collider2D collision)
-        => _collisionAmount--;
+    {
+        bool wasPressed = IsPressed;
+        _contacts.Remove(collision);
+        PublishChange(wasPressed);
+    }
+
+    private void FixedUpdate()
+    {
+        if (!IsPressed)
+            return;
+
+        // A collider can disappear without delivering OnTriggerExit2D.
+        _contacts.RemoveWhere(contact => contact == null || !contact.isActiveAndEnabled ||
+            (contact.attachedRigidbody != null && !contact.attachedRigidbody.simulated));
+        PublishChange(true);
+    }
+
+    private void OnDisable()
+    {
+        bool wasPressed = IsPressed;
+        _contacts.Clear();
+        PublishChange(wasPressed);
+    }
+
+    private void PublishChange(bool wasPressed)
+    {
+        bool isPressed = IsPressed;
+        if (wasPressed == isPressed)
+            return;
+
+        if (isPressed && _started)
+            _activiter.Activate();
+
+        PressedChanged?.Invoke(isPressed);
+    }
 
     private async UniTask SetDeactivation()
     {
-        await UniTask.WaitUntil(() => _collisionAmount == 0, cancellationToken: this.GetCancellationTokenOnDestroy());
+        await UniTask.WaitUntil(() => !IsPressed, cancellationToken: this.GetCancellationTokenOnDestroy());
 
         _activiter.Deactivate();
     }
