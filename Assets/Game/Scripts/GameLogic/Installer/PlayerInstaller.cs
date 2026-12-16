@@ -6,6 +6,7 @@ public class PlayerInstaller : MonoInstaller
     [SerializeField] private MoverData _moverData;
     [SerializeField] private VelocityData _movementVelocityData;
     [SerializeField] private VelocityData _jumpingVelocityData;
+    [SerializeField] private CableMovementData _cableMovementData;
 
     [SerializeField] private Rigidbody2D _rigidbody;
     [SerializeField] private SpriteRenderer _playerRenderer;
@@ -31,6 +32,10 @@ public class PlayerInstaller : MonoInstaller
 
         BindMovementVelocityData();
         BindJumpingVelocityData();
+
+        Container.Bind<CableMovementController>()
+            .FromMethod(_ => new CableMovementController(_cableMovementData != null ? _cableMovementData : null))
+            .AsSingle();
 
         Container.Bind<IJumpable>().To<Jumper>().AsTransient();
 
