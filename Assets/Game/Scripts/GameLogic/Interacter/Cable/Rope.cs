@@ -1,284 +1,381 @@
-using System.Collections.Generic;
 using UnityEngine;
+using Zenject;
 
 [DefaultExecutionOrder(100)]
 [RequireComponent(typeof(LineRenderer))]
-public sealed class Rope : MonoBehaviour
+public sealed class Rope : MonoBehaviour, ICable
 {
-    private const float PositionToleranceSquared = 0.000001f;
-    private const float BendSpacingSquared = 0.00000001f;
-    private const float MinimumCastDistance = 0.00001f;
-    private const float MinimumVisibleLength = 0.001f;
-    private const float RetractedTipTolerance = 0.001f;
+    private const float PositionTolerance = 0.001f;
 
-    [SerializeField] private Transform _ropeNodePrefab;
-
+    // Keep the prototype's serialized references until the scene is migrated.
+    [SerializeField, HideInInspector] private Transform _ropeNodePrefab;
     [SerializeField] private Transform _startAnchor;
     [SerializeField] private CableEnd _cableEnd;
-
-    [SerializeField, Min(0.01f)] private float _ropeLength = 13f;
-
-    [SerializeField] private LayerMask _obstacleLayers;
-
+    [SerializeField, Min(0.01f)] private float _ropeLength = 30f;
+    [SerializeField] private LayerMask _obstacleLayers = 1 << 9;
     [SerializeField, Min(0.01f)] private float _radius = 0.05f;
-
+    [SerializeField, Min(0f)] private float _surfaceOffset = 0.01f;
     [SerializeField, Min(0.1f)] private float _reelSpeed = 16f;
-    [SerializeField, Min(0.1f)] private float _tighteningSpeed = 18f;
+    [SerializeField, Min(0f)] private float _reconnectDistance = 0.3f;
+    [SerializeField, HideInInspector] private float _tighteningSpeed = 18f;
 
-    private readonly List<Vector2> _path = new();
-    private readonly RaycastHit2D[] _obstacleHits = new RaycastHit2D[1];
-    private ContactFilter2D _obstacleFilter;
-    private LineRenderer _lineRenderer;
-    private Vector2 _tip;
-    private Transform _attachment;
-    private Rigidbody2D _carrier;
-    private bool _isPickingUp;
+    private ICablePathFactory _pathFactory;
+    private ICablePath _path;
+    private ICableView[] _views;
+    private IInventoryContainer _inventory;
+    private ICableSocket _socket;
+    private Transform _mount;
+    private Transform _homeParent;
+    private Vector3 _origin;
+    private Vector2 _positionBeforeBlocking;
+    private bool _awaitingHeldStep;
+    private bool _ownsEnd;
+    private bool _reportedConfigurationError;
 
-    public bool IsAttached => _attachment != null;
+    public CableState State { get; private set; }
+    public RopeTrackingState Tracking { get; private set; }
+    public ICableButton Button { get; private set; }
+    public ITransferable End => _cableEnd;
+    public ICablePath Path => State == CableState.Inactive ? null : _path;
+    public float MaxLength => _ropeLength;
+    public float ReconnectDistance => _reconnectDistance;
+    public float Radius => _radius;
+    public float PlaneZ => State == CableState.Inactive ? Anchor.position.z : _origin.z;
+    public bool IsTaut => Path != null && Tracking == RopeTrackingState.Following &&
+                          Path.RemainingLength <= PositionTolerance;
 
-    private Vector2 LastPathPoint => _path[_path.Count - 1];
+    private Transform Anchor => _startAnchor != null ? _startAnchor : transform;
+
+    [Inject]
+    private void Construct([InjectOptional] ICablePathFactory pathFactory)
+        => _pathFactory = pathFactory;
 
     private void Awake()
     {
-        _lineRenderer = GetComponent<LineRenderer>();
+        _views = GetComponents<ICableView>();
+        GetComponent<LineRenderer>().positionCount = 0;
+        HideViews();
 
-        _lineRenderer.useWorldSpace = true;
+        if (_cableEnd == null || transform.IsChildOf(_cableEnd.transform) || !_cableEnd.TryBind(this))
+            return;
 
-        _lineRenderer.startWidth = _radius * 2f;
-        _lineRenderer.endWidth = _radius * 2f;
+        _ownsEnd = true;
+        _homeParent = _cableEnd.transform.parent;
+        _cableEnd.gameObject.SetActive(false);
+    }
 
-        _lineRenderer.numCornerVertices = 3;
-        _lineRenderer.numCapVertices = 3;
-        _lineRenderer.positionCount = 0;
+    public bool TryBegin(ICableButton button)
+    {
+        if (!isActiveAndEnabled || State != CableState.Inactive)
+            return false;
 
-        _obstacleFilter = new ContactFilter2D { useTriggers = false };
+        if (!_ownsEnd || _cableEnd == null || _pathFactory == null)
+            return RejectConfiguration();
 
-        _obstacleFilter.SetLayerMask(_obstacleLayers);
+        if (!IsAvailable(button))
+            return false;
 
-        _tip = _startAnchor.position;
+        _path ??= _pathFactory.Create(MaxLength, Radius, _surfaceOffset, _obstacleLayers);
 
-        _path.Add(_tip);
-        FollowAttachment();
-        UpdateView();
+        if (_path == null)
+            return RejectConfiguration();
+
+        _origin = Anchor.position;
+        _path.Reset(_origin);
+        Button = button;
+        Tracking = RopeTrackingState.Following;
+        State = CableState.Held;
+        _cableEnd.SetMode(State);
+        _cableEnd.Place(_homeParent, _origin);
+        _cableEnd.gameObject.SetActive(true);
+        RefreshViews();
+        return true;
+    }
+
+    public bool TryCarry(IInventoryContainer inventory, Transform mount)
+    {
+        if (!CanAttach || !IsAvailable(inventory) || !IsValidMount(mount) || !inventory.IsEmpty())
+            return false;
+
+        Vector3 destination = mount.position;
+        if (!Reaches(_path.Evaluate(destination, false), destination))
+            return false;
+
+        inventory.Set(_cableEnd);
+        if (!inventory.IsEqual(_cableEnd))
+            return false;
+
+        _inventory = inventory;
+        Attach(CableState.Carried, mount, destination);
+        return true;
+    }
+
+    public bool TryDock(ICableSocket socket)
+    {
+        if (!CanAttach || !IsAvailable(socket) || IsAvailable(socket.Occupant))
+            return false;
+
+        Transform mount = socket.ConnectionPoint;
+        if (!IsValidMount(mount))
+            return false;
+
+        Vector3 destination = mount.position;
+        if (!Reaches(_path.Evaluate(destination, false), destination) || !socket.TryConnect(this))
+            return false;
+
+        _socket = socket;
+        Attach(CableState.Connected, mount, destination);
+        return true;
+    }
+
+    public bool TryGrab()
+    {
+        if ((State != CableState.Carried && State != CableState.Connected) ||
+            !HasDestination() || _cableEnd == null)
+            return false;
+
+        TrackMountPosition();
+        Vector3 position = _cableEnd.transform.position;
+        ReleaseDestination();
+        State = CableState.Held;
+        _cableEnd.SetMode(State);
+        _cableEnd.Place(_homeParent, position);
+        RefreshViews();
+        return true;
+    }
+
+    public void ReturnToSource()
+    {
+        if (State == CableState.Inactive || State == CableState.Returning)
+            return;
+
+        if (State == CableState.Held && Tracking == RopeTrackingState.Following && _cableEnd != null)
+            TrackHeldPosition(_cableEnd.Rigidbody.position);
+        else if ((State == CableState.Carried || State == CableState.Connected) && HasDestination())
+            TrackMountPosition();
+
+        State = CableState.Returning;
+        ReleaseDestination();
+        Tracking = RopeTrackingState.Following;
+        if (_cableEnd != null)
+        {
+            _cableEnd.SetMode(State);
+            _cableEnd.Place(_homeParent, AtCablePlane(_path.Tip));
+        }
+
+        if (_cableEnd == null || _path.Length <= 0f)
+            ResetCable();
+        else
+            RefreshViews();
+    }
+
+    internal Vector2 GetAllowedPosition(Vector2 target)
+    {
+        if (State != CableState.Held)
+            return _cableEnd.Rigidbody.position;
+
+        if (Tracking == RopeTrackingState.Blocked)
+            return target;
+
+        CableMove preview = _path.Evaluate(target, false);
+        if (!preview.HitObstacle)
+            return preview.Position;
+
+        _path.Evaluate(target, true);
+        Tracking = RopeTrackingState.Blocked;
+        _positionBeforeBlocking = _cableEnd.Rigidbody.position;
+        _awaitingHeldStep = true;
+        return target;
     }
 
     private void FixedUpdate()
     {
-        //_path[0] = _startAnchor.position;
+        if (State == CableState.Returning)
+            AdvanceReturn(Time.fixedDeltaTime);
+        else
+            TrackEnd();
 
-        //if (IsAttached && _carrier != null)
-        FollowAttachment();
-        //else if ((IsAttached == false || _carrier == null) && _cableEnd.IsTransferring == false)
-        //    Retract(_reelSpeed * Time.fixedDeltaTime);
-        //else
-        //{
-        //    return;
-        //}
-
-        UpdateView();
+        _awaitingHeldStep = false;
     }
 
-    public bool TryAttach(Transform attachment, Rigidbody2D carrier)
+    private void LateUpdate()
     {
-        if (isActiveAndEnabled == false || attachment == null || carrier == null || IsAttached ||
-            _path.Count != 1 || Vector2.Distance(_path[0], _tip) > RetractedTipTolerance || IsBlocked(_tip, attachment.position))
-            return false;
-
-        _attachment = attachment;
-        _carrier = carrier;
-        _isPickingUp = true;
-
-        return true;
-    }
-
-    public void Release()
-    {
-        _attachment = null;
-        _carrier = null;
-    }
-
-    private void FollowAttachment()
-    {
-        Vector2 attachmentPosition = _cableEnd.transform.position;
-
-        Vector2 desiredTip = attachmentPosition;
-        //Vector2 desiredTip = _isPickingUp
-        //    ? Vector2.MoveTowards(_tip, attachmentPosition, _reelSpeed * Time.fixedDeltaTime)
-        //    : attachmentPosition;
-
-        MoveTipToward(desiredTip);
-
-        _isPickingUp = false;
-        //ConstrainCarrier(attachmentPosition);
-    }
-
-    private void MoveTipToward(Vector2 desiredTip)
-    {
-        Vector2 initialTip = _tip;
-
-        int stepCount = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(initialTip, desiredTip) / (_radius * 0.5f)));
-        
-        for (int index = 1; index <= stepCount; index++)
-        {
-            Vector2 nextTip = Vector2.Lerp(initialTip, desiredTip, index / (float)stepCount);
-
-            if (TryMoveTip(nextTip, _tighteningSpeed * Time.fixedDeltaTime / stepCount) == false)
-                break;
-        }
-    }
-
-    private void ConstrainCarrier(Vector2 attachmentPosition)
-    {
-        Vector2 correction = _tip - attachmentPosition;
-
-        if (correction.sqrMagnitude > PositionToleranceSquared)
-        {
-            _carrier.position += correction;
-            Vector2 outwardDirection = -correction.normalized;
-            float outwardSpeed = Vector2.Dot(_carrier.linearVelocity, outwardDirection);
-
-            if (outwardSpeed > 0f)
-                _carrier.linearVelocity -= outwardDirection * outwardSpeed;
-        }
-    }
-
-    private bool TryMoveTip(Vector2 nextTip, float tighteningDistance)
-    {
-        if (IsBlocked(_tip, nextTip))
-            return false;
-
-        Vector2 lastBend = LastPathPoint;
-
-        if (IsBlocked(lastBend, nextTip) && (lastBend - _tip).sqrMagnitude > BendSpacingSquared)
-            _path.Add(_tip);
-
-        int passCount = Mathf.Max(1, Mathf.CeilToInt(tighteningDistance / (_radius * 0.5f)));
-
-        for (int pass = 0; pass < passCount && _path.Count > 1; pass++)
-            TightenBends(nextTip, tighteningDistance / passCount);
-
-        float remainingLength = Mathf.Max(0f, _ropeLength - GetLengthToLastBend());
-        lastBend = LastPathPoint;
-        _tip = lastBend + Vector2.ClampMagnitude(nextTip - lastBend, remainingLength);
-
-        return (_tip - nextTip).sqrMagnitude < PositionToleranceSquared;
-    }
-
-    private void TightenBends(Vector2 nextTip, float step)
-    {
-        // Work back from the player so each bend sees its updated neighbour.
-        for (int index = _path.Count - 1; index > 0; index--)
-        {
-            Vector2 previousPoint = _path[index - 1];
-            Vector2 bendPoint = _path[index];
-
-            Vector2 nextPoint = index + 1 < _path.Count ? _path[index + 1] : nextTip;
-            Vector2 chord = nextPoint - previousPoint;
-
-            float projection = chord.sqrMagnitude > PositionToleranceSquared
-                ? Mathf.Clamp01(Vector2.Dot(bendPoint - previousPoint, chord) / chord.sqrMagnitude) : 0f;
-
-            Vector2 pointOnChord = previousPoint + chord * projection;
-            Vector2 pulledBend = Vector2.MoveTowards(bendPoint, pointOnChord, step);
-
-            if (IsBlocked(bendPoint, pulledBend) == false &&
-                IsBlocked(previousPoint, pulledBend) == false &&
-                IsBlocked(pulledBend, nextPoint) == false)
-            {
-                if (pulledBend == pointOnChord && IsBlocked(previousPoint, nextPoint) == false)
-                    _path.RemoveAt(index);
-                else
-                    _path[index] = pulledBend;
-
-                continue;
-            }
-
-            // At an obstacle, try sliding along either existing segment.
-            Vector2 bendTowardPrevious = Vector2.MoveTowards(bendPoint, previousPoint, step);
-            Vector2 bendTowardNext = Vector2.MoveTowards(bendPoint, nextPoint, step);
-
-            bool canSlideTowardPrevious = IsBlocked(bendTowardPrevious, nextPoint) == false;
-            bool canSlideTowardNext = IsBlocked(previousPoint, bendTowardNext) == false;
-
-            if (canSlideTowardPrevious == false && canSlideTowardNext == false)
-                continue;
-
-            bool preferPrevious = canSlideTowardPrevious &&
-                (!canSlideTowardNext ||
-                 GetLengthThroughBend(previousPoint, bendTowardPrevious, nextPoint) <=
-                 GetLengthThroughBend(previousPoint, bendTowardNext, nextPoint));
-            Vector2 newBend = preferPrevious ? bendTowardPrevious : bendTowardNext;
-
-            if (newBend == previousPoint || newBend == nextPoint)
-                _path.RemoveAt(index);
-            else
-                _path[index] = newBend;
-        }
-    }
-
-    private static float GetLengthThroughBend(Vector2 previousPoint, Vector2 bendPoint, Vector2 nextPoint) =>
-        Vector2.Distance(previousPoint, bendPoint) + Vector2.Distance(bendPoint, nextPoint);
-
-    private float GetLengthToLastBend()
-    {
-        float length = 0f;
-
-        for (int index = 1; index < _path.Count; index++)
-            length += Vector2.Distance(_path[index - 1], _path[index]);
-
-        return length;
-    }
-
-    private bool IsBlocked(Vector2 segmentStart, Vector2 segmentEnd)
-    {
-        Vector2 delta = segmentEnd - segmentStart;
-        float distance = delta.magnitude;
-
-        return distance > MinimumCastDistance &&
-            Physics2D.CircleCast(segmentStart, _radius, delta / distance, _obstacleFilter, _obstacleHits, distance) > 0;
-    }
-
-    private void Retract(float distance)
-    {
-        while (_path.Count > 0)
-        {
-            int lastPointIndex = _path.Count - 1;
-            float segmentLength = Vector2.Distance(_tip, _path[lastPointIndex]);
-
-            _tip = Vector2.MoveTowards(_tip, _path[lastPointIndex], distance);
-
-            if (distance < segmentLength || lastPointIndex == 0)
-                break;
-
-            distance -= segmentLength;
-
-            _path.RemoveAt(lastPointIndex);
-        }
-    }
-
-    private Vector3 ToWorldPosition(Vector2 point)
-        => new(point.x, point.y, _startAnchor.position.z);
-
-    private void UpdateView()
-    {
-        _cableEnd.transform.position = ToWorldPosition(_tip);
-
-        float length = GetLengthToLastBend() + Vector2.Distance(LastPathPoint, _tip);
-        bool showRope = length > MinimumVisibleLength;
-
-        UpdateLine(showRope);
-    }
-
-    private void UpdateLine(bool showRope)
-    {
-        _lineRenderer.positionCount = showRope ? _path.Count + 1 : 0;
-
-        if (showRope == false)
+        if (State == CableState.Inactive)
             return;
 
-        for (int index = 0; index < _path.Count; index++)
-            _lineRenderer.SetPosition(index, ToWorldPosition(_path[index]));
-
-        _lineRenderer.SetPosition(_path.Count, ToWorldPosition(_tip));
+        // The last physics step this frame may have advanced a MovePosition or a mount.
+        TrackEnd();
+        if (State != CableState.Inactive)
+            RefreshViews();
     }
+
+    private void TrackEnd()
+    {
+        if (State == CableState.Inactive || State == CableState.Returning)
+            return;
+
+        if (_cableEnd == null)
+        {
+            ResetCable();
+            return;
+        }
+
+        if (State == CableState.Held)
+        {
+            TrackHeldPosition(_cableEnd.Rigidbody.position);
+            return;
+        }
+
+        if (!HasDestination())
+        {
+            ReturnToSource();
+            return;
+        }
+
+        TrackMountPosition();
+    }
+
+    private void TrackMountPosition()
+    {
+        Vector2 position = _mount.position;
+        if (!position.Equals(_path.Tip))
+            _path.Evaluate(position, true);
+    }
+
+    private void TrackHeldPosition(Vector2 position)
+    {
+        if (Tracking == RopeTrackingState.Blocked)
+        {
+            // Input can request a crossing before physics has moved the handle.
+            if (_awaitingHeldStep && position.Equals(_positionBeforeBlocking))
+                return;
+
+            if ((position - _path.Tip).sqrMagnitude > ReconnectDistance * ReconnectDistance ||
+                !Reaches(_path.Evaluate(position, false), position))
+                return;
+
+            _path.Evaluate(position, true);
+            Tracking = RopeTrackingState.Following;
+        }
+        else if (!position.Equals(_path.Tip) && _path.Evaluate(position, true).HitObstacle)
+        {
+            Tracking = RopeTrackingState.Blocked;
+        }
+    }
+
+    private void AdvanceReturn(float deltaTime)
+    {
+        if (_cableEnd == null)
+        {
+            ResetCable();
+            return;
+        }
+
+        _path.Retract(_reelSpeed * deltaTime);
+        _cableEnd.transform.position = AtCablePlane(_path.Tip);
+
+        // Tip can coincide with the origin while there are still loops to reel in.
+        if (_path.Length <= 0f)
+            ResetCable();
+    }
+
+    private bool CanAttach => State == CableState.Held && Tracking == RopeTrackingState.Following &&
+                              _cableEnd != null;
+
+    private bool IsValidMount(Transform mount) => mount != null && !mount.IsChildOf(_cableEnd.transform);
+
+    private bool HasDestination() => _mount != null && (State == CableState.Carried
+        ? IsAvailable(_inventory) && _inventory.IsEqual(_cableEnd)
+        : IsAvailable(_socket) && ReferenceEquals(_socket.Occupant, this));
+
+    private void Attach(CableState state, Transform mount, Vector3 destination)
+    {
+        _path.Evaluate(destination, true);
+        _mount = mount;
+        State = state;
+        _cableEnd.SetMode(State);
+        _cableEnd.Place(mount, destination);
+        RefreshViews();
+    }
+
+    private void ReleaseDestination()
+    {
+        IInventoryContainer inventory = _inventory;
+        ICableSocket socket = _socket;
+        _inventory = null;
+        _socket = null;
+        _mount = null;
+
+        if (IsAvailable(inventory) && inventory.IsEqual(_cableEnd))
+            inventory.Get();
+        if (IsAvailable(socket) && ReferenceEquals(socket.Occupant, this))
+            socket.Disconnect(this);
+    }
+
+    private void ResetCable()
+    {
+        State = CableState.Inactive;
+        Tracking = RopeTrackingState.Following;
+        _awaitingHeldStep = false;
+        ReleaseDestination();
+        Button = null;
+        _path?.Reset(_origin);
+
+        if (_ownsEnd && _cableEnd != null)
+        {
+            _cableEnd.SetMode(State);
+            _cableEnd.Place(_homeParent, _origin);
+            _cableEnd.gameObject.SetActive(false);
+        }
+
+        HideViews();
+    }
+
+    private void OnDisable()
+    {
+        if (State != CableState.Inactive)
+            ResetCable();
+    }
+
+    private Vector3 AtCablePlane(Vector2 position) => new(position.x, position.y, _origin.z);
+
+    private void RefreshViews()
+    {
+        foreach (ICableView view in _views)
+            if (IsAvailable(view))
+                view.Refresh(this);
+    }
+
+    private void HideViews()
+    {
+        foreach (ICableView view in _views)
+            if (IsAvailable(view))
+                view.Hide();
+    }
+
+    private bool RejectConfiguration()
+    {
+        if (!_reportedConfigurationError)
+        {
+            _reportedConfigurationError = true;
+            Debug.LogWarning("Rope requires its own CableEnd and an ICablePathFactory that creates a path.", this);
+        }
+
+        return false;
+    }
+
+    private static bool Reaches(CableMove move, Vector2 target) =>
+        !move.HitObstacle && !move.LengthLimited &&
+        (move.Position - target).sqrMagnitude <= PositionTolerance * PositionTolerance;
+
+    private static bool IsAvailable(object dependency) =>
+        dependency != null && (dependency is not Object unityObject || unityObject != null);
+
+    // Compatibility for the prototype RopePickup until it calls ICable directly.
+    public bool IsAttached => State != CableState.Inactive;
+
+    public bool TryAttach(Transform attachment, Rigidbody2D carrier) =>
+        attachment != null && carrier != null && TryBegin(GetComponentInParent<ICableButton>());
+
+    public void Release() => ReturnToSource();
 }
