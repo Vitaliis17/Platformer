@@ -344,13 +344,13 @@ internal sealed class RopeCollisionDetector
         }
     }
 
-    private sealed class PointOrder : IComparer<Vector2>
+    private sealed class PointOrder : System.Collections.Generic.IComparer<Vector2>
     {
         public static readonly PointOrder Instance = new();
         public int Compare(Vector2 a, Vector2 b) => a.x == b.x ? a.y.CompareTo(b.y) : a.x.CompareTo(b.x);
     }
 
-    private sealed class ObstacleOrder : IComparer<Obstacle>
+    private sealed class ObstacleOrder : System.Collections.Generic.IComparer<Obstacle>
     {
         public static readonly ObstacleOrder ByX = new(true);
         public static readonly ObstacleOrder ByY = new(false);

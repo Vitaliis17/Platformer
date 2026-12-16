@@ -41,6 +41,8 @@ public class InteractableObjectsInstaller : MonoInstaller
 
     private void BindCableEnd()
     {
+        Container.Bind<ICablePathFactory>().To<RopePathFactory>().AsSingle();
+
         if (_cableEndData != null)
             Container.Bind<IRigidbodyData>().FromInstance(_cableEndData).WhenInjectedInto<CableEnd>();
     }
