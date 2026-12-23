@@ -17,6 +17,8 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
     [Inject(Id = TriggerNames.GroundChecker)] private IHaveTriggerEvent _groundChecker;
     [Inject(Id = TriggerNames.Ladder)] private IHaveTriggerEvent _ladderMap;
     [Inject] private IInventoryContainer _inventory;
+    [InjectOptional] private IContainer _hand;
+    [InjectOptional] private IZoneChecker _interactionZone;
     [Inject] private CableMovementController _cableMovement;
 
     private readonly Subject<Unit> _isHorizontalMoved = new();
@@ -52,7 +54,8 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
         if (_rigidbody == null || _wasCarrying || _preserveAirMomentum || FindCarriedCable() != null)
             return;
 
-        _rigidbody.linearVelocity = ConsumeMovement(isLadder);
+        Vector2 velocity = ConsumeMovement(isLadder);
+        _rigidbody.linearVelocity = LimitHeldMovement(velocity, _groundChecker.HaveTriggered(), Time.fixedDeltaTime);
     }
 
     internal void ReadHorizontalInput(float horizontal)
@@ -61,6 +64,7 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
     internal bool TryQueueCableJump(bool allowGroundJump)
     {
         ICable cable = FindCarriedCable();
+
         if (cable == null)
             return false;
 
@@ -69,17 +73,20 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
             _jumpCable = cable;
             _allowGroundJump = allowGroundJump;
         }
+
         return true;
     }
 
     private void FixedUpdate()
     {
         ICable cable = FindCarriedCable();
+
         if (cable == null && !_wasCarrying && !_preserveAirMomentum)
             return;
 
         bool grounded = _groundChecker.HaveTriggered();
         bool ladder = _ladderMap.HaveTriggered();
+
         if (grounded)
             _preserveAirMomentum = false;
 
@@ -95,6 +102,7 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
         float step = Time.fixedDeltaTime;
         Vector2 bodyVelocity = _rigidbody.linearVelocity;
         Vector2 velocity = ConsumeMovement(ladder);
+
         if (justReleased)
             velocity = bodyVelocity;
         else if (_preserveAirMomentum && !ladder)
@@ -108,10 +116,16 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
             Transform inventoryMount = ((InventoryContainer)_inventory).transform;
             Vector2 mount = _rigidbody.position + (Vector2)(inventoryMount.position - transform.position);
             Vector2 gravityDelta = Physics2D.gravity * (_rigidbody.gravityScale * step);
-            velocity = _cableMovement.ConstrainVelocity(cable, mount, velocity, bodyVelocity,
-                gravityDelta, _horizontalInput, !grounded && !ladder, releaseRequested, step, out bool loaded);
+            bool loaded = false;
+
+            if (grounded && !ladder && !groundJump)
+                velocity = _cableMovement.ConstrainGroundVelocity(cable.Path, mount, velocity, step);
+            else
+                velocity = _cableMovement.ConstrainVelocity(cable, mount, velocity, bodyVelocity,
+                    gravityDelta, _horizontalInput, !grounded && !ladder, releaseRequested, step, out loaded);
 
             _preserveAirMomentum |= loaded;
+
             if (loaded && releaseRequested)
             {
                 cable.ReturnToSource();
@@ -119,10 +133,32 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
             }
         }
 
-        _rigidbody.linearVelocity = velocity;
+        _rigidbody.linearVelocity = LimitHeldMovement(velocity, grounded, step);
+
         if (groundJump)
             _isJumped.OnNext(Unit.Default);
     }
+
+    private Vector2 LimitHeldMovement(Vector2 velocity, bool grounded, float step)
+    {
+        if (!grounded || _interactionZone == null || _hand == null || _hand.IsEmpty() ||
+            _hand.Get() is not ICableHandle handle || handle.Cable is not ICable cable ||
+            cable.State != CableState.Held || !cable.IsTaut)
+            return velocity;
+
+        Vector2 origin = Position;
+        Vector2 end = cable.End.Rigidbody.position;
+        float currentDistance = (origin - end).sqrMagnitude;
+        velocity.x = CableMovementController.LimitHorizontal(velocity.x, step, displacement =>
+        {
+            Vector2 next = origin + Vector2.right * displacement;
+            return _interactionZone.IsInside(next, end) || (next - end).sqrMagnitude < currentDistance;
+        });
+        return velocity;
+    }
+
+    internal bool IsFalling => !_groundChecker.HaveTriggered() && !_ladderMap.HaveTriggered() &&
+        _rigidbody.linearVelocityY < 0f;
 
     private Vector2 ConsumeMovement(bool isLadder)
     {
@@ -143,20 +179,24 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
         }
 
         ICable cable = GetCarriedCable(_cachedHandle, inventory);
+
         if (cable != null)
             return cable;
 
         _cachedHandle = null;
         inventory.GetComponentsInChildren(false, _inventoryHandles);
+
         foreach (ICableHandle handle in _inventoryHandles)
         {
             cable = GetCarriedCable(handle, inventory);
+
             if (cable == null)
                 continue;
 
             _cachedHandle = handle;
             break;
         }
+
         _inventoryHandles.Clear();
         return cable;
     }

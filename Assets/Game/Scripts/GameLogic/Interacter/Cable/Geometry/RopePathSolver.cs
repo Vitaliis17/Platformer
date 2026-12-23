@@ -70,6 +70,7 @@ internal sealed class RopePathSolver : ICablePath
         Vector2 pivot = Pivot(_working);
         double available = Math.Max(0, _maxLength - Prefix(_working));
         double distance = Distance(pivot, target);
+
         if (available <= PositionTolerance || distance <= available)
             return;
 
@@ -80,6 +81,7 @@ internal sealed class RopePathSolver : ICablePath
         _working.Clear();
         _working.AddRange(_live);
         Vector2 tangentPosition = Tip;
+
         if (Advance(ref tangentPosition, projected) == Stop.None)
             position = tangentPosition;
         else
@@ -93,10 +95,12 @@ internal sealed class RopePathSolver : ICablePath
 
         Vector2 position = Tip;
         double remaining = distance;
+
         while (_live.Count != 0)
         {
             Vector2 bend = Pivot(_live);
             double segment = Distance(position, bend);
+
             if (remaining < segment)
             {
                 Publish(Interpolate(position, bend, remaining / segment));
@@ -116,12 +120,14 @@ internal sealed class RopePathSolver : ICablePath
     {
         Vector2 start = position;
         double distance = Distance(start, target);
+
         if (distance == 0)
             return Stop.None;
 
         // Both endpoints of any feasible motion are within MaxLength of the origin.
         // Cap the sweep along extreme inputs so bisection keeps world-space precision.
         double horizon = 2.0 * _maxLength + StepSize;
+
         if (distance > horizon)
         {
             target = Interpolate(start, target, horizon / distance);
@@ -139,11 +145,13 @@ internal sealed class RopePathSolver : ICablePath
         {
             Vector2 next = Interpolate(start, target, fraction * step / steps);
             Stop stop = TryStep(ref position, next);
+
             if (stop == Stop.None)
                 continue;
 
             if (blocked && Distance(position, Interpolate(start, target, hit)) <= 2 * StopClearance)
                 return Stop.Obstacle;
+
             return stop;
         }
 
@@ -153,6 +161,7 @@ internal sealed class RopePathSolver : ICablePath
     private Stop TryStep(ref Vector2 position, Vector2 target)
     {
         Stop result = TraceCandidate(position, target);
+
         if (result == Stop.None)
         {
             Accept(ref position, target);
@@ -163,10 +172,12 @@ internal sealed class RopePathSolver : ICablePath
         double low = 0;
         double high = 1;
         double distance = Distance(position, target);
+
         for (int i = 0; i < LimitIterations && (high - low) * distance > PositionTolerance; i++)
         {
             double mid = (low + high) * 0.5;
             Stop trial = TraceCandidate(position, Interpolate(position, target, mid));
+
             if (trial == Stop.None)
                 low = mid;
             else
@@ -179,9 +190,11 @@ internal sealed class RopePathSolver : ICablePath
         if (low > 0)
         {
             Vector2 safe = Interpolate(position, target, low);
+
             if (TraceCandidate(position, safe) == Stop.None)
                 Accept(ref position, safe);
         }
+
         return result;
     }
 
@@ -189,8 +202,10 @@ internal sealed class RopePathSolver : ICablePath
     {
         _trial.Clear();
         _trial.AddRange(_working);
+
         if (from.Equals(to))
             return Stop.None;
+
         for (int i = 0; i < MaxContactEvents; i++)
         {
             Vector2 pivot = Pivot(_trial);
@@ -201,6 +216,7 @@ internal sealed class RopePathSolver : ICablePath
             {
                 Vector2 eventTip = Interpolate(from, to, unwrap);
                 Vector2 previous = _trial.Count > 1 ? _trial[^2].Point : _origin;
+
                 if (HasBlock(previous, eventTip))
                     return Stop.Unresolved;
 
@@ -213,16 +229,19 @@ internal sealed class RopePathSolver : ICablePath
             {
                 if (HasBlock(pivot, to))
                     return Stop.Unresolved;
+
                 return Prefix(_trial) + Distance(pivot, to) <= _maxLength ? Stop.None : Stop.Length;
             }
 
             Vector2 wrapTip = Interpolate(from, to, wrap);
+
             if (HasBlock(pivot, bend) || HasBlock(bend, wrapTip))
                 return Stop.Unresolved;
 
             _trial.Add(new RopeContact(bend, side, Prefix(_trial) + Distance(pivot, bend)));
             from = wrapTip;
         }
+
         return Stop.Unresolved;
     }
 
@@ -264,8 +283,10 @@ internal sealed class RopePathSolver : ICablePath
         Length = (float)(Prefix(_live) + Distance(LastPivot, Tip));
         _points.Clear();
         _points.Add(_origin);
+
         foreach (RopeContact contact in _live)
             _points.Add(contact.Point);
+
         if (!LastPivot.Equals(Tip))
             _points.Add(Tip);
     }

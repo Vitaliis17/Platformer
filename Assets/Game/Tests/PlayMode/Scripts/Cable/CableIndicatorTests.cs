@@ -28,8 +28,8 @@ public sealed class CableIndicatorTests
     public void FillUsesClampedLengthAndLeavesVisibleEmptyRing(float length, float max,
         float expectedFraction, float expectedGreen)
     {
-        var indicator = CreateIndicator();
-        var cable = new CableData { RemainingLength = length, MaxLength = max };
+        CableIndicator indicator = CreateIndicator();
+        CableData cable = new CableData { RemainingLength = length, MaxLength = max };
         indicator.Refresh(cable);
 
         Transform canvas = indicator.transform.GetChild(0);
@@ -47,15 +47,15 @@ public sealed class CableIndicatorTests
     [UnityTest]
     public IEnumerator BlockedRingPulsesAtTipAndEachCableReusesItsOwnCanvas()
     {
-        var first = CreateIndicator();
-        var second = CreateIndicator();
-        var cable = new CableData { Tracking = RopeTrackingState.Blocked };
+        CableIndicator first = CreateIndicator();
+        CableIndicator second = CreateIndicator();
+        CableData cable = new CableData { Tracking = RopeTrackingState.Blocked };
         first.Refresh(cable);
         second.Refresh(new CableData { State = CableState.Carried, RemainingLength = 6f });
 
         Transform canvas = first.transform.GetChild(0);
         Transform otherCanvas = second.transform.GetChild(0);
-        var reconnect = (RectTransform)canvas.Find("Reconnect");
+        RectTransform reconnect = (RectTransform)canvas.Find("Reconnect");
         Assert.That(reconnect.position, Is.EqualTo(new Vector3(1f, 2f, cable.PlaneZ)));
         Assert.That(reconnect.rect.width * reconnect.lossyScale.x,
             Is.EqualTo(2f * cable.ReconnectDistance).Within(0.0001f));
@@ -93,11 +93,11 @@ public sealed class CableIndicatorTests
     [Test]
     public void LineCopiesCommittedPointsAndHidesZeroLength()
     {
-        var instance = new GameObject("Rope visual test");
+        GameObject instance = new GameObject("Rope visual test");
         _objects.Add(instance);
-        var view = instance.AddComponent<RopeRenderer>();
-        var line = instance.GetComponent<LineRenderer>();
-        var cable = new CableData
+        RopeRenderer view = instance.AddComponent<RopeRenderer>();
+        LineRenderer line = instance.GetComponent<LineRenderer>();
+        CableData cable = new CableData
         {
             Tracking = RopeTrackingState.Blocked,
             Points = new[] { Vector2.zero, Vector2.right, new Vector2(1f, 2f) },
@@ -129,12 +129,12 @@ public sealed class CableIndicatorTests
 
     private CableIndicator CreateIndicator()
     {
-        var instance = new GameObject("Indicator test");
+        GameObject instance = new GameObject("Indicator test");
         _objects.Add(instance);
-        var indicator = instance.AddComponent<CableIndicator>();
-        var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
+        CableIndicator indicator = instance.AddComponent<CableIndicator>();
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         Assert.That(prefab, Is.Not.Null);
-        using var settings = new SerializedObject(indicator);
+        using SerializedObject settings = new SerializedObject(indicator);
         settings.FindProperty("_visualPrefab").objectReferenceValue = prefab.GetComponent<Canvas>();
         settings.ApplyModifiedPropertiesWithoutUndo();
         return indicator;

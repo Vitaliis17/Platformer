@@ -36,10 +36,12 @@ public class RaycasterInstaller : MonoInstaller
                 return null;
 
             Camera camera = Camera.main;
+
             if (camera == null)
                 return null;
 
             Ray ray = camera.ScreenPointToRay(Pointer.current.position.ReadValue());
+
             foreach (RaycastHit2D hit in Physics2D.GetRayIntersectionAll(ray, Mathf.Infinity, _layers))
             {
                 if (hit.collider.TryGetComponent(out T target))

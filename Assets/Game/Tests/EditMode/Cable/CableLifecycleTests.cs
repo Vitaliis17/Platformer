@@ -1,4 +1,5 @@
 using System;
+using R3;
 using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
@@ -159,8 +160,8 @@ public sealed class CableLifecycleTests
         _handle.GetAllowedPosition(new Vector2(6f, 0f));
         MoveEnd(new Vector2(6f, 0f));
         Transform mount = CreateObject("mount", new Vector3(6f, 0f)).transform;
-        var inventory = new Inventory();
-        var socket = new Socket(mount);
+        Inventory inventory = new Inventory();
+        Socket socket = new Socket(mount);
 
         Assert.That(_rope.TryCarry(inventory, mount), Is.False);
         Assert.That(_rope.TryDock(socket), Is.False);
@@ -185,8 +186,8 @@ public sealed class CableLifecycleTests
         Vector2 tip = path.Tip;
         int commits = path.Commits;
         Transform mount = CreateObject("mount", new Vector3(2f, 0f)).transform;
-        var inventory = new Inventory();
-        var socket = new Socket(mount, accept: false);
+        Inventory inventory = new Inventory();
+        Socket socket = new Socket(mount, accept: false);
 
         (_, CableEnd other, _) = CreateRope(new Vector3(3f, 0f));
         inventory.Set(other);
@@ -215,12 +216,12 @@ public sealed class CableLifecycleTests
     }
 
     [Test]
-    public void CarryKeepsConnectionAndGrabTakesSlotExactlyOnce()
+    public void CarriedCrossingFreezesTipAndGrabKeepsContainerPosition()
     {
         Begin();
         Transform home = _end.transform.parent;
         Transform mount = CreateObject("mount", new Vector3(2f, 0f)).transform;
-        var inventory = new Inventory();
+        Inventory inventory = new Inventory();
 
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
         Assert.That(_rope.State, Is.EqualTo(CableState.Carried));
@@ -232,10 +233,15 @@ public sealed class CableLifecycleTests
         mount.position = new Vector3(3f, 0f);
         _factory.Paths[0].Preview = _ => new CableMove(new Vector2(2.5f, 0f), true, false);
         Invoke(_rope, "LateUpdate");
-        Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Following));
+        Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
+        _factory.Paths[0].Preview = target => new CableMove(target, false, false);
+        Invoke(_rope, "LateUpdate");
+        Assert.That(_rope.Path.Tip, Is.EqualTo(new Vector2(2.5f, 0f)));
         Assert.That(_end.Position, Is.EqualTo((Vector2)mount.position));
 
         Assert.That(_rope.TryGrab(), Is.True);
+        Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
+        Assert.That(_end.Position, Is.EqualTo((Vector2)mount.position));
         Assert.That(_rope.TryGrab(), Is.False);
         Assert.That(inventory.GetCalls, Is.EqualTo(1));
         Assert.That(inventory.IsEmpty(), Is.True);
@@ -250,7 +256,7 @@ public sealed class CableLifecycleTests
     {
         Begin();
         Transform point = CreateObject("connection", new Vector3(3f, 0f)).transform;
-        var socket = new Socket(point);
+        Socket socket = new Socket(point);
         (Rope other, _, _) = CreateRope(new Vector3(1f, 0f));
         Assert.That(other.TryBegin(new Button()), Is.True);
 
@@ -282,11 +288,11 @@ public sealed class CableLifecycleTests
         playerBody.linearVelocity = new Vector2(2f, 7f);
         Transform mount = CreateObject("inventory mount", player.transform.position).transform;
         mount.SetParent(player.transform);
-        var inventory = new Inventory();
+        Inventory inventory = new Inventory();
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
 
         (Rope other, CableEnd otherEnd, RecordingView otherView) = CreateRope(new Vector3(10f, 0f));
-        var otherButton = new Button();
+        Button otherButton = new Button();
         Assert.That(other.TryBegin(otherButton), Is.True);
         Assert.That(other.Path, Is.Not.SameAs(_rope.Path));
 
@@ -355,7 +361,7 @@ public sealed class CableLifecycleTests
     {
         Begin();
         Transform mount = CreateObject("mount", new Vector3(2f, 0f)).transform;
-        var inventory = new Inventory();
+        Inventory inventory = new Inventory();
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
 
         Invoke(_rope, "OnDisable");
@@ -365,6 +371,83 @@ public sealed class CableLifecycleTests
         Assert.That(_rope.Path, Is.Null);
         Assert.That(_view.Hidden, Is.True);
         Assert.That(_end.gameObject.activeSelf, Is.False);
+        Object.DestroyImmediate(mount.gameObject);
+        Assert.That(_rope.TryBegin(_button), Is.True);
+    }
+
+    [Test]
+    public void DisabledSourceRetainsEndAfterSocketDestruction()
+    {
+        Begin();
+        Transform mount = CreateObject("socket", Vector3.right).transform;
+        Socket socket = new Socket(mount);
+        Assert.That(_rope.TryDock(socket), Is.True);
+
+        Invoke(_rope, "OnDisable");
+        Assert.That(socket.Occupant, Is.Null);
+        Object.DestroyImmediate(mount.gameObject);
+        Assert.That(_rope.TryBegin(_button), Is.True);
+    }
+
+    [Test]
+    public void RoundEndCanBeGrabbedBesideObstacleCorner()
+    {
+        (Rope rope, CableEnd end, RecordingView _) = CreateRope(Vector3.zero, true);
+        end.transform.localScale = Vector3.one * 2f;
+        Transform mount = CreateObject("mount", Vector3.right).transform;
+        GameObject obstacle = CreateObject("corner", mount.position + new Vector3(0.85f, 0.85f));
+        obstacle.layer = 9;
+        obstacle.AddComponent<BoxCollider2D>().size = Vector2.one * 0.1f;
+        Assert.That(rope.TryBegin(_button), Is.True);
+        Physics2D.SyncTransforms();
+        Assert.That(rope.TryCarry(new Inventory(), mount), Is.True);
+        Assert.That(rope.TryGrab(), Is.True);
+        Assert.That(end.transform.position, Is.EqualTo(mount.position));
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void BlockedCarryReturnsOutsideRadiusOrReconnectsNearTip(bool leave)
+    {
+        Begin();
+        Inventory inventory = new Inventory();
+        Transform mount = CreateObject("mount", Vector3.right).transform;
+        Transform border = CreateObject("border", Vector3.zero).transform;
+        border.localScale = Vector3.one * 2f;
+        Origin origin = new Origin();
+        SetField(_rope, "_player", origin);
+        SetField(_rope, "_zone", new ZoneChecker(border));
+        Assert.That(_rope.TryCarry(inventory, mount), Is.True);
+        TestPath path = _factory.Paths[0];
+        path.Preview = _ => new CableMove(Vector2.right * 2f, true, false);
+        mount.position = Vector3.right * 3f;
+        Invoke(_rope, "LateUpdate");
+        Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
+        Assert.That(inventory.GetCalls, Is.Zero);
+        mount.position = Vector3.right * 2.05f;
+        Invoke(_rope, "LateUpdate");
+        Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
+
+        if (leave)
+        {
+            origin.Position = Vector2.left;
+            Invoke(_rope, "LateUpdate");
+            Assert.That(_rope.State, Is.EqualTo(CableState.Returning));
+            Assert.That(inventory.GetCalls, Is.EqualTo(1));
+            Assert.That(_rope.Path.Tip, Is.EqualTo(Vector2.right * 2f));
+        }
+        else
+        {
+            path.Preview = target => new CableMove(target, false, false);
+            Invoke(_rope, "LateUpdate");
+            Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Following));
+            Assert.That(_rope.Path.Tip, Is.EqualTo((Vector2)mount.position));
+        }
+    }
+
+    private sealed class Origin : IHavePosition
+    {
+        public Vector2 Position { get; set; }
     }
 
     private void Begin() => Assert.That(_rope.TryBegin(_button), Is.True);
@@ -376,15 +459,20 @@ public sealed class CableLifecycleTests
         Invoke(_rope, "LateUpdate");
     }
 
-    private (Rope, CableEnd, RecordingView) CreateRope(Vector3 origin)
+    private (Rope, CableEnd, RecordingView) CreateRope(Vector3 origin, bool roundEnd = false)
     {
         GameObject source = CreateObject("source", origin);
         GameObject endObject = CreateObject("end", origin + Vector3.right);
         endObject.transform.SetParent(source.transform);
         endObject.SetActive(false);
-        endObject.AddComponent<BoxCollider2D>();
+
+        if (roundEnd)
+            endObject.AddComponent<CircleCollider2D>().radius = 0.5f;
+        else
+            endObject.AddComponent<BoxCollider2D>();
+
         CableEnd end = endObject.AddComponent<CableEnd>();
-        var view = source.AddComponent<RecordingView>();
+        RecordingView view = source.AddComponent<RecordingView>();
         Rope rope = source.AddComponent<Rope>();
         SetField(rope, "_cableEnd", end);
         Invoke(rope, "Construct", _factory);
@@ -394,7 +482,7 @@ public sealed class CableLifecycleTests
 
     private GameObject CreateObject(string name, Vector3 position)
     {
-        var gameObject = new GameObject(name);
+        GameObject gameObject = new GameObject(name);
         gameObject.transform.position = position;
         _objects.Add(gameObject);
         return gameObject;
@@ -417,7 +505,7 @@ public sealed class CableLifecycleTests
     private sealed class Button : ICableButton
     {
         public bool IsPressed => true;
-        public event Action<bool> PressedChanged { add { } remove { } }
+        public Observable<bool> PressedChanged => Observable.Empty<bool>();
     }
 
     private sealed class Inventory : IInventoryContainer
@@ -464,6 +552,7 @@ public sealed class CableLifecycleTests
         public bool TryConnect(ICable cable)
         {
             ConnectCalls++;
+
             if (!_accept || Occupant != null)
                 return false;
 
@@ -475,6 +564,7 @@ public sealed class CableLifecycleTests
         public void Disconnect(ICable cable)
         {
             DisconnectCalls++;
+
             if (ReferenceEquals(Occupant, cable))
                 Occupant = null;
         }
@@ -486,7 +576,7 @@ public sealed class CableLifecycleTests
 
         public ICablePath Create(float maxLength, float radius, float surfaceOffset, LayerMask obstacles)
         {
-            var path = new TestPath(maxLength);
+            TestPath path = new TestPath(maxLength);
             Paths.Add(path);
             return path;
         }
@@ -512,8 +602,10 @@ public sealed class CableLifecycleTests
             get
             {
                 float length = 0f;
+
                 for (int i = 1; i < _points.Count; i++)
                     length += Vector2.Distance(_points[i - 1], _points[i]);
+
                 return length;
             }
         }
@@ -529,9 +621,11 @@ public sealed class CableLifecycleTests
         public CableMove Evaluate(Vector2 target, bool commit)
         {
             CableMove move = Preview(target);
+
             if (commit)
             {
                 Commits++;
+
                 if (_points.Count == 1)
                     _points.Add(move.Position);
                 else
@@ -546,6 +640,7 @@ public sealed class CableLifecycleTests
             while (_points.Count > 1)
             {
                 float segment = Vector2.Distance(Tip, LastPivot);
+
                 if (segment > distance)
                 {
                     _points[_points.Count - 1] = Vector2.MoveTowards(Tip, LastPivot, distance);

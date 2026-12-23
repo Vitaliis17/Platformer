@@ -13,5 +13,6 @@ MonoBehaviour:
   m_Name: CableMovementData
   m_EditorClassIdentifier: GameLogic::CableMovementData
   _maxSwingSpeed: 12
-  _swingAcceleration: 18
+  _swingAcceleration: 1.67
+  _swingDamping: 0.76
   _airControlAcceleration: 8

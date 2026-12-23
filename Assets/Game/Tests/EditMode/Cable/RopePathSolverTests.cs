@@ -57,12 +57,14 @@ public sealed class RopePathSolverTests
     public void ThreeLoopsRepeatContactsAndUndoOnlyInReverseOrder(bool mirror)
     {
         Vector2[] loop = Loop.Select(point => mirror ? new Vector2(point.x, -point.y) : point).ToArray();
+
         foreach (Vector2 point in loop)
             Move(_path, point);
 
         float turn = _path.Length;
         Assert.That(turn, Is.GreaterThan(8f));
         Vector2[] firstTurn = _path.Points.ToArray();
+
         for (int count = 0; count < 2; count++)
         {
             foreach (Vector2 point in loop)
@@ -77,8 +79,10 @@ public sealed class RopePathSolverTests
         for (int count = 0; count < 3; count++)
         {
             float before = _path.Length;
+
             for (int i = loop.Length - 2; i >= 0; i--)
                 Move(_path, loop[i]);
+
             Move(_path, Origin);
             Assert.That(_path.Length, Is.LessThan(before - 8f));
         }
@@ -92,6 +96,7 @@ public sealed class RopePathSolverTests
     {
         foreach (Vector2 point in Loop)
             Move(_path, point);
+
         foreach (Vector2 point in Loop)
             Move(_path, point);
 
@@ -114,10 +119,11 @@ public sealed class RopePathSolverTests
         other.Reset(new Vector2(-4, 1));
         Move(_path, new Vector2(-2, 2));
         Move(other, new Vector2(-2, -1));
-        var before = other.Points.ToArray();
+        Vector2[] before = other.Points.ToArray();
 
         foreach (Vector2 point in Loop)
             Move(_path, point);
+
         _path.Reset(Origin);
         Assert.That(other.Points, Is.EqualTo(before));
         Assert.That(other.Length, Is.GreaterThan(0f));
@@ -161,8 +167,10 @@ public sealed class RopePathSolverTests
     private void AssertStable()
     {
         Vector2[] before = _path.Points.ToArray();
+
         for (int i = 0; i < 10; i++)
             _path.Evaluate(_path.Tip, true);
+
         Assert.That(_path.Points, Is.EqualTo(before));
     }
 
@@ -177,8 +185,10 @@ public sealed class RopePathSolverTests
     private static void AssertLengthMatchesPolyline(ICablePath path)
     {
         float sum = 0f;
+
         for (int i = 1; i < path.Points.Count; i++)
             sum += Vector2.Distance(path.Points[i - 1], path.Points[i]);
+
         Assert.That(path.Length, Is.EqualTo(sum).Within(0.001f));
     }
 }

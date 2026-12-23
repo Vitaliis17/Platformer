@@ -54,6 +54,7 @@ public sealed class CableIndicator : MonoBehaviour, ICableView
 
         bool blocked = cable.Tracking == RopeTrackingState.Blocked && cable.ReconnectDistance > 0f;
         _reconnect.enabled = blocked;
+
         if (blocked)
         {
             Vector2 tip = cable.Path.Tip;

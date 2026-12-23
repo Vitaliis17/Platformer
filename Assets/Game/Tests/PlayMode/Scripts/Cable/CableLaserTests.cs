@@ -1,3 +1,4 @@
+using R3;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -24,13 +25,55 @@ public class CableLaserTests
     }
 
     [UnityTest]
+    public IEnumerator DisablingHierarchyWithDockedCableAllowsReuse()
+    {
+        (CableSocket Socket, Collider2D Beam) laser = CreateLaser(CreateContainer(), inverse: true);
+        GameObject source = CreateObject("Cable source", laser.Socket.transform);
+        source.SetActive(false);
+        Rope rope = source.AddComponent<Rope>();
+        GameObject handle = CreateObject("CableEnd", source.transform);
+        handle.AddComponent<BoxCollider2D>();
+        handle.AddComponent<Rigidbody2D>();
+        CableEnd end = handle.AddComponent<CableEnd>();
+        SetField(rope, "_cableEnd", end);
+        SetField(rope, "_pathFactory", new RopePathFactory());
+        source.SetActive(true);
+
+        yield return null;
+
+        CableButtonStub button = new CableButtonStub();
+        Assert.That(rope.TryBegin(button), Is.True);
+        Assert.That(rope.TryDock(laser.Socket), Is.True);
+        laser.Socket.gameObject.SetActive(false);
+        Assert.That(rope.State, Is.EqualTo(CableState.Inactive));
+        Assert.That(laser.Socket.Occupant, Is.Null);
+        Assert.That(handle.activeSelf, Is.False);
+
+        laser.Socket.gameObject.SetActive(true);
+        Assert.That(rope.TryBegin(button), Is.True);
+        Assert.That(handle.transform.parent, Is.SameAs(source.transform));
+        Assert.That(handle.activeInHierarchy, Is.True);
+        Assert.That(rope.TryDock(laser.Socket), Is.True);
+
+        source.transform.SetParent(null, true);
+        source.SetActive(false);
+        Object.Destroy(laser.Socket.gameObject);
+        yield return null;
+
+        Assert.That(handle != null, Is.True);
+        source.SetActive(true);
+        Assert.That(rope.TryBegin(button), Is.True);
+        Assert.That(handle.transform.parent, Is.SameAs(source.transform));
+    }
+
+    [UnityTest]
     public IEnumerator AppliesCurrentStateAndResetsImmediatelyOnDisconnect()
     {
         DiContainer container = CreateContainer();
-        var normal = CreateLaser(container, inverse: false);
-        var inverse = CreateLaser(container, inverse: true);
-        var button = new CableButtonStub();
-        var cable = new CableStub(button);
+        (CableSocket Socket, Collider2D Beam) normal = CreateLaser(container, inverse: false);
+        (CableSocket Socket, Collider2D Beam) inverse = CreateLaser(container, inverse: true);
+        CableButtonStub button = new CableButtonStub();
+        CableStub cable = new CableStub(button);
         yield return null;
 
         Assert.That(normal.Beam.enabled, Is.True);
@@ -63,12 +106,12 @@ public class CableLaserTests
     public IEnumerator RejectsSecondCableAndKeepsIndependentPairs()
     {
         DiContainer container = CreateContainer();
-        var first = CreateLaser(container, inverse: false);
-        var second = CreateLaser(container, inverse: false);
-        var firstButton = new CableButtonStub();
-        var secondButton = new CableButtonStub();
-        var firstCable = new CableStub(firstButton);
-        var secondCable = new CableStub(secondButton);
+        (CableSocket Socket, Collider2D Beam) first = CreateLaser(container, inverse: false);
+        (CableSocket Socket, Collider2D Beam) second = CreateLaser(container, inverse: false);
+        CableButtonStub firstButton = new CableButtonStub();
+        CableButtonStub secondButton = new CableButtonStub();
+        CableStub firstCable = new CableStub(firstButton);
+        CableStub secondCable = new CableStub(secondButton);
 
         // A dock can run before the machine's Start.
         firstButton.SetPressed(true);
@@ -94,9 +137,9 @@ public class CableLaserTests
     [UnityTest]
     public IEnumerator ReleasesSubscriptionsOnDisableAndSocketDestruction()
     {
-        var laser = CreateLaser(CreateContainer(), inverse: true);
-        var button = new CableButtonStub();
-        var cable = new CableStub(button);
+        (CableSocket Socket, Collider2D Beam) laser = CreateLaser(CreateContainer(), inverse: true);
+        CableButtonStub button = new CableButtonStub();
+        CableStub cable = new CableStub(button);
         button.SetPressed(true);
         yield return null;
 
@@ -121,14 +164,55 @@ public class CableLaserTests
     }
 
     [UnityTest]
+    public IEnumerator CableNeverPressesButtonOrPushesBodyAndRemainsSelectable()
+    {
+        InteractiveButton button = CreateButton(CreateContainer());
+        Vector2 center = button.transform.position;
+        GameObject source = CreateObject("Cable source");
+        source.SetActive(false);
+        Rope rope = source.AddComponent<Rope>();
+        GameObject handle = CreateObject("Handle");
+        handle.transform.position = center;
+        BoxCollider2D shape = handle.AddComponent<BoxCollider2D>();
+        shape.size = Vector2.one * 0.4f;
+        handle.AddComponent<Rigidbody2D>();
+        CableEnd end = handle.AddComponent<CableEnd>();
+        SetField(rope, "_cableEnd", end);
+        source.SetActive(true);
+        handle.SetActive(true);
+        List<bool> changes = new List<bool>();
+        using System.IDisposable subscription = button.PressedChanged.Subscribe(changes.Add);
+
+        foreach (CableState state in new[] { CableState.Held, CableState.Carried, CableState.Connected,
+                     CableState.Returning, CableState.Inactive, CableState.Held })
+        {
+            end.SendMessage("SetMode", state);
+            yield return AfterPhysicsStep();
+            Assert.That(button.IsPressed, Is.False, state.ToString());
+        }
+
+        Assert.That(changes, Is.Empty);
+        Assert.That(Physics2D.OverlapPointAll(center), Does.Contain(shape));
+        Vector2 start = center + Vector2.right * 0.2f;
+        Rigidbody2D body = CreatePressingBody(start);
+        yield return AfterPhysicsStep();
+        Assert.That(button.IsPressed, Is.True);
+        Assert.That(Vector2.Distance(body.position, start), Is.LessThan(0.001f));
+        body.position += Vector2.right * 2f;
+        yield return AfterPhysicsStep();
+        Assert.That(button.IsPressed, Is.False);
+        Assert.That(changes, Is.EqualTo(new[] { true, false }));
+    }
+
+    [UnityTest]
     public IEnumerator PhysicalButtonStaysPressedUntilItsLastContactIsGone()
     {
         DiContainer container = CreateContainer();
         InteractiveButton button = CreateButton(container);
-        var laser = CreateLaser(container, inverse: false);
-        var cable = new CableStub(button);
-        var changes = new List<bool>();
-        button.PressedChanged += changes.Add;
+        (CableSocket Socket, Collider2D Beam) laser = CreateLaser(container, inverse: false);
+        CableStub cable = new CableStub(button);
+        List<bool> changes = new List<bool>();
+        using System.IDisposable subscription = button.PressedChanged.Subscribe(changes.Add);
         yield return null;
 
         Vector2 position = button.transform.position;
@@ -158,10 +242,10 @@ public class CableLaserTests
     {
         DiContainer container = CreateContainer();
         InteractiveButton button = CreateButton(container);
-        var legacyNormal = CreateLaser(container, inverse: false, hasSocket: false);
-        var legacyInverse = CreateLaser(container, inverse: true, hasSocket: false);
-        var cableNormal = CreateLaser(container, inverse: false);
-        var cableInverse = CreateLaser(container, inverse: true);
+        (CableSocket Socket, Collider2D Beam) legacyNormal = CreateLaser(container, inverse: false, hasSocket: false);
+        (CableSocket Socket, Collider2D Beam) legacyInverse = CreateLaser(container, inverse: true, hasSocket: false);
+        (CableSocket Socket, Collider2D Beam) cableNormal = CreateLaser(container, inverse: false);
+        (CableSocket Socket, Collider2D Beam) cableInverse = CreateLaser(container, inverse: true);
         yield return WaitForAnimation();
 
         AssertScale(legacyNormal.Beam, 4);
@@ -187,9 +271,29 @@ public class CableLaserTests
         AssertScale(legacyInverse.Beam, 0);
     }
 
+    [UnityTest]
+    public IEnumerator LaserRayIgnoresSocketAndLadderTriggers()
+    {
+        Vector2 origin = new Vector2(1200, 1200);
+        GameObject socket = CreateObject("Socket");
+        socket.transform.position = origin;
+        socket.AddComponent<CircleCollider2D>().isTrigger = true;
+        GameObject ladder = CreateObject("Ladder");
+        ladder.transform.position = origin + Vector2.down * 2;
+        ladder.AddComponent<BoxCollider2D>().isTrigger = true;
+        GameObject ground = CreateObject("Ground");
+        ground.transform.position = origin + Vector2.down * 5;
+        ground.AddComponent<BoxCollider2D>();
+
+        yield return AfterPhysicsStep();
+
+        Vector2 hit = new RaycastPointer().Raycast(origin, Vector2.down);
+        Assert.That(hit.y, Is.EqualTo(origin.y - 4.5f).Within(0.001f));
+    }
+
     private static DiContainer CreateContainer()
     {
-        var container = new DiContainer();
+        DiContainer container = new DiContainer();
         container.Bind<IRaycastPointer>().FromInstance(new FixedLengthRaycast());
         return container;
     }
@@ -200,6 +304,7 @@ public class CableLaserTests
         Collider2D beam = CreateObject("Beam", machine.transform).AddComponent<BoxCollider2D>();
         beam.enabled = false;
         CableSocket socket = null;
+
         if (hasSocket)
         {
             machine.AddComponent<BoxCollider2D>().isTrigger = true;
@@ -259,7 +364,8 @@ public class CableLaserTests
 
     private GameObject CreateObject(string name, Transform parent = null)
     {
-        var target = new GameObject(name);
+        GameObject target = new GameObject(name);
+
         if (parent == null)
             _objects.Add(target);
 
@@ -289,13 +395,26 @@ public class CableLaserTests
     private sealed class CableButtonStub : ICableButton
     {
         public bool IsPressed { get; private set; }
-        public event Action<bool> PressedChanged;
-        public int SubscriberCount => PressedChanged?.GetInvocationList().Length ?? 0;
+        private readonly Subject<bool> _pressedChanged = new();
+
+        public int SubscriberCount { get; private set; }
+
+        public Observable<bool> PressedChanged => Observable.Create<bool>(observer =>
+        {
+            SubscriberCount++;
+            System.IDisposable subscription = _pressedChanged.Subscribe(observer);
+
+            return Disposable.Create(() =>
+            {
+                subscription.Dispose();
+                SubscriberCount--;
+            });
+        });
 
         public void SetPressed(bool value)
         {
             IsPressed = value;
-            PressedChanged?.Invoke(value);
+            _pressedChanged.OnNext(value);
         }
     }
 

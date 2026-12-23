@@ -3,12 +3,14 @@ using UnityEngine;
 public sealed class CableMovementController
 {
     private readonly float _maxSwingSpeed;
+    private readonly float _swingDamping;
     private readonly float _swingAcceleration;
     private readonly float _airControlAcceleration;
 
     public CableMovementController(ICableMovementData data = null)
     {
         _maxSwingSpeed = NonNegative(data?.MaxSwingSpeed, CableMovementData.DefaultMaxSwingSpeed);
+        _swingDamping = NonNegative(data?.SwingDamping, CableMovementData.DefaultSwingDamping);
         _swingAcceleration = NonNegative(data?.SwingAcceleration, CableMovementData.DefaultSwingAcceleration);
         _airControlAcceleration = NonNegative(data?.AirControlAcceleration, CableMovementData.DefaultAirControlAcceleration);
     }
@@ -20,30 +22,109 @@ public sealed class CableMovementController
     {
         ICablePath path = cable.Path;
         loaded = false;
+
         if (airborne && cable.IsTaut)
         {
             Vector2 passiveVelocity = bodyVelocity + gravityDelta;
             CableMove passiveMove = Preview(path, mount, passiveVelocity, step);
-            loaded = passiveMove.LengthLimited && !passiveMove.HitObstacle;
+            Vector2 offset = mount - path.LastPivot;
+            bool atPeak = Mathf.Abs(offset.y) < 0.001f && Vector2.Dot(offset, passiveVelocity) >= 0f;
+            loaded = (passiveMove.LengthLimited || atPeak) && !passiveMove.HitObstacle;
+
             if (loaded)
             {
                 if (releaseRequested)
                     return bodyVelocity;
 
-                Vector2 radial = (mount - path.LastPivot).normalized;
-                Vector2 input = Vector2.right * (Mathf.Clamp(horizontal, -1f, 1f) * _swingAcceleration);
-                Vector2 tangentInput = input - radial * Vector2.Dot(input, radial);
-                Vector2 swingVelocity = passiveVelocity + tangentInput * step;
-                swingVelocity -= radial * Mathf.Max(0f, Vector2.Dot(swingVelocity, radial));
-                swingVelocity = Vector2.ClampMagnitude(swingVelocity, _maxSwingSpeed);
-                return ApplyPreview(Preview(path, mount, swingVelocity, step), mount, swingVelocity,
-                    gravityDelta, step);
+                Vector2 swingVelocity = SwingStep(offset, passiveVelocity, gravityDelta, horizontal, step);
+                CableMove swing = Preview(path, mount, swingVelocity, step);
+
+                if (swing.HitObstacle)
+                {
+                    loaded = false;
+                    return bodyVelocity;
+                }
+
+                return ApplyPreview(swing, mount, swingVelocity, gravityDelta, step);
             }
         }
 
         Vector2 predictedVelocity = driveVelocity + gravityDelta;
         CableMove move = Preview(path, mount, predictedVelocity, step);
         return ApplyPreview(move, mount, predictedVelocity, gravityDelta, step);
+    }
+
+    private Vector2 SwingStep(Vector2 offset, Vector2 passive, Vector2 gravityDelta, float input, float step)
+    {
+        float length = offset.magnitude;
+
+        if (length < 0.0001f || step <= 0f)
+            return Vector2.zero;
+
+        Vector2 tangent = Vector2.Perpendicular(offset / length);
+        float speed = Vector2.Dot(passive, tangent);
+        float gravity = Mathf.Abs(gravityDelta.y) / step;
+        float angle = Mathf.Atan2(offset.x, -offset.y);
+        float drive = Mathf.Clamp(input, -1f, 1f);
+        speed += drive * tangent.x * _swingAcceleration * step;
+
+        // Normalize drag by the speed this swing would have at the bottom.
+        float bottomSpeed = Mathf.Sqrt(speed * speed + 2f * gravity * Mathf.Max(0f, length + offset.y));
+
+        if (drive == 0f && bottomSpeed > 0f && _swingDamping > 0f)
+        {
+            float drag = _swingDamping * Mathf.Abs(speed) / bottomSpeed;
+            speed = Mathf.MoveTowards(speed, 0f, drag * step);
+
+            if (bottomSpeed < 0.07f * Mathf.Sqrt(gravity * length))
+                speed = -angle * Mathf.Sqrt(gravity * length) * 2f;
+        }
+
+        float limit = _maxSwingSpeed * Mathf.Sqrt(Mathf.Max(1f, length / 5f));
+
+        // Limit uphill energy to the remaining height of the pivot.
+        if (angle * speed > 0f && gravity > 0f)
+            limit = Mathf.Min(limit, Mathf.Sqrt(2f * gravity * Mathf.Max(0f, -offset.y)));
+
+        speed = Mathf.Clamp(speed, -limit, limit);
+        // Above the pivot, allow descent without snapping to the horizontal in one step.
+        float peak = Mathf.Max(Mathf.PI * 0.5f, Mathf.Abs(angle));
+        float next = Mathf.Clamp(angle + speed * step / length, -peak, peak);
+        Vector2 destination = new Vector2(Mathf.Sin(next), -Mathf.Cos(next)) * length;
+        return (destination - offset) / step;
+    }
+
+    public Vector2 ConstrainGroundVelocity(ICablePath path, Vector2 mount, Vector2 velocity, float step)
+    {
+        velocity.x = LimitHorizontal(velocity.x, step, displacement =>
+        {
+            CableMove move = path.Evaluate(mount + Vector2.right * displacement, false);
+            return !move.LengthLimited;
+        });
+        return velocity;
+    }
+
+    internal static float LimitHorizontal(float speed, float step, System.Func<float, bool> allows)
+    {
+        float displacement = speed * step;
+
+        if (displacement == 0f || allows(displacement))
+            return speed;
+
+        float low = 0f;
+        float high = 1f;
+
+        for (int i = 0; i < 16; i++)
+        {
+            float middle = (low + high) * 0.5f;
+
+            if (allows(displacement * middle))
+                low = middle;
+            else
+                high = middle;
+        }
+
+        return speed * low;
     }
 
     public Vector2 ApplyAirControl(Vector2 velocity, float horizontal, float step)
@@ -60,7 +141,7 @@ public sealed class CableMovementController
     private static Vector2 ApplyPreview(CableMove move, Vector2 mount, Vector2 predictedVelocity,
         Vector2 gravityDelta, float step)
     {
-        if (!move.HitObstacle && !move.LengthLimited)
+        if (move.HitObstacle || !move.LengthLimited)
             return predictedVelocity - gravityDelta;
 
         // A stale tip or pivot change must not turn a correction into extra speed.

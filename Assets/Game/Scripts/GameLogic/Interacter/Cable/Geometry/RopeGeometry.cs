@@ -10,6 +10,7 @@ internal static class RopeGeometry
     public static float NonNegative(float value) => IsFinite(value) ? Mathf.Max(0f, value) : 0f;
     public static double Cross(Vector2 a, Vector2 b) => (double)a.x * b.y - (double)a.y * b.x;
     public static double Dot(Vector2 a, Vector2 b) => (double)a.x * b.x + (double)a.y * b.y;
+
     public static double Distance(Vector2 a, Vector2 b)
     {
         double x = (double)b.x - a.x;

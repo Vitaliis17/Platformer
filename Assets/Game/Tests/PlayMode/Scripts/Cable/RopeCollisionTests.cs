@@ -13,6 +13,7 @@ public sealed class RopeCollisionTests
     {
         for (int i = _created.Count - 1; i >= 0; i--)
             Object.DestroyImmediate(_created[i]);
+
         _created.Clear();
     }
 
@@ -72,18 +73,20 @@ public sealed class RopeCollisionTests
         obstacle.transform.localScale = new Vector3(0.8f, 1.3f, 1f);
         obstacle.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Static;
         Collider2D collider;
+
         if (capsule)
         {
-            var shape = obstacle.AddComponent<CapsuleCollider2D>();
+            CapsuleCollider2D shape = obstacle.AddComponent<CapsuleCollider2D>();
             shape.size = new Vector2(1.1f, 2f);
             collider = shape;
         }
         else
         {
-            var shape = obstacle.AddComponent<CircleCollider2D>();
+            CircleCollider2D shape = obstacle.AddComponent<CircleCollider2D>();
             shape.radius = 0.85f;
             collider = shape;
         }
+
         collider.offset = new Vector2(0.15f, -0.1f);
 
         ICablePath path = Create(new Vector2(-3, 0));
@@ -153,20 +156,24 @@ public sealed class RopeCollisionTests
         Tile tile = ScriptableObject.CreateInstance<Tile>();
         _created.Add(tile);
         tile.colliderType = Tile.ColliderType.Grid;
+
         for (int x = 0; x < 5; x++)
             map.SetTile(new Vector3Int(x, 0, 0), tile);
+
         source.ProcessTilemapChanges();
         composite.GenerateGeometry();
         Assert.That(composite.pathCount, Is.GreaterThan(0));
 
         ICablePath path = Create(new Vector2(-2, 0.5f));
         Move(path, new Vector2(-1, 2));
+
         for (int x = 0; x <= 5; x++)
         {
             Move(path, new Vector2(x, 2));
             Assert.That(path.Points.Count, Is.LessThanOrEqualTo(5));
             Assert.That(path.LastPivot.x, Is.LessThanOrEqualTo(0.001f));
         }
+
         Move(path, new Vector2(6, 0.5f));
         Assert.That(path.LastPivot.x, Is.GreaterThan(4.9f));
         Assert.That(path.Points.Count, Is.LessThanOrEqualTo(16));
@@ -212,7 +219,7 @@ public sealed class RopeCollisionTests
 
     private GameObject NewObject(string name, Vector2 position)
     {
-        var instance = new GameObject(name) { layer = Ground };
+        GameObject instance = new GameObject(name) { layer = Ground };
         instance.transform.position = position;
         _created.Add(instance);
         return instance;
@@ -241,6 +248,7 @@ public sealed class RopeCollisionTests
             Vector2 from = path.Points[i - 1];
             Vector2 to = path.Points[i];
             int steps = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(from, to) / 0.025f));
+
             for (int sample = 0; sample <= steps; sample++)
             {
                 Vector2 point = Vector2.Lerp(from, to, sample / (float)steps);

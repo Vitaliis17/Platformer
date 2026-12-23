@@ -13,8 +13,8 @@ public sealed class CableMovementTests
     [Test]
     public void SlackKeepsBothComponentsAndPreviewsTheOffsetMount()
     {
-        var cable = new Route { Tip = new Vector2(2f, 1f), FreeRadius = 5f };
-        var drive = new Vector2(3f, 7f);
+        Route cable = new Route { Tip = new Vector2(2f, 1f), FreeRadius = 5f };
+        Vector2 drive = new Vector2(3f, 7f);
 
         Vector2 actual = Solve(cable, drive, Vector2.zero, GravityDelta, airborne: false);
 
@@ -25,7 +25,7 @@ public sealed class CableMovementTests
     [Test]
     public void RemovesOutwardSpeedButKeepsInwardAndTangentialMotion()
     {
-        var cable = new Route { Tip = Vector2.right * 3f, FreeRadius = 3f };
+        Route cable = new Route { Tip = Vector2.right * 3f, FreeRadius = 3f };
 
         AssertVector(Solve(cable, Vector2.right * 5f), Vector2.zero);
         AssertVector(Solve(cable, Vector2.left * 5f), Vector2.left * 5f);
@@ -35,10 +35,33 @@ public sealed class CableMovementTests
         Assert.That((cable.Tip + tangent * Step).magnitude, Is.EqualTo(3f).Within(Tolerance));
     }
 
+    [TestCase(-3f)]
+    [TestCase(3f)]
+    public void AbovePivotDescentDoesNotSnapToHorizontal(float x)
+    {
+        Route cable = new Route { Tip = new Vector2(x, 4f), FreeRadius = 5f };
+        Vector2 body = Vector2.right * Mathf.Sign(x) * 2f;
+        Vector2 velocity = Solve(cable, body, body, GravityDelta, airborne: true) + GravityDelta;
+
+        Assert.That(velocity.y, Is.LessThan(0f));
+        Assert.That(velocity.magnitude, Is.LessThanOrEqualTo((body + GravityDelta).magnitude + Tolerance));
+    }
+
+    [Test]
+    public void GroundLimitDoesNotConvertWalkingIntoUpwardMotion()
+    {
+        Route cable = new Route { Tip = new Vector2(2.4f, -1.8f), FreeRadius = 3f };
+        Vector2 outward = _controller.ConstrainGroundVelocity(cable, cable.Tip, new Vector2(5f, -0.2f), Step);
+        Vector2 inward = _controller.ConstrainGroundVelocity(cable, cable.Tip, Vector2.left * 5f, Step);
+
+        AssertVector(outward, new Vector2(0f, -0.2f));
+        AssertVector(inward, Vector2.left * 5f);
+    }
+
     [Test]
     public void FallingStopsAtMaximumAndBalancesGravityAtRest()
     {
-        var cable = new Route { Tip = Vector2.down * 2.95f, FreeRadius = 3f };
+        Route cable = new Route { Tip = Vector2.down * 2.95f, FreeRadius = 3f };
         Vector2 falling = Solve(cable, Vector2.down * 8f, Vector2.down * 8f, GravityDelta, airborne: true);
         Assert.That((cable.Tip + (falling + GravityDelta) * Step).magnitude,
             Is.EqualTo(3f).Within(Tolerance));
@@ -51,8 +74,8 @@ public sealed class CableMovementTests
     [Test]
     public void TangentialInputBuildsSpeedAndRespectsTheConfiguredCap()
     {
-        var cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
-        var controller = new CableMovementController(new Settings());
+        Route cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
+        CableMovementController controller = new CableMovementController(new Settings());
         Vector2 first = controller.ConstrainVelocity(cable, cable.Tip, Vector2.zero, Vector2.zero,
             GravityDelta, 1f, true, false, Step, out bool loaded);
         Vector2 clamped = controller.ConstrainVelocity(cable, cable.Tip, Vector2.zero, Vector2.right * 30f,
@@ -66,8 +89,8 @@ public sealed class CableMovementTests
     [Test]
     public void RepeatedSwingStepsKeepTheRadiusAndSpeedBounded()
     {
-        var controller = new CableMovementController(new Settings());
-        var cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
+        CableMovementController controller = new CableMovementController(new Settings());
+        Route cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
         Vector2 velocity = Vector2.zero;
         float peakSpeed = 0f;
 
@@ -89,12 +112,13 @@ public sealed class CableMovementTests
     [TestCase(3f, false, false)]
     public void JumpPreservesExactBodyVelocityOnlyWhileHeldInAir(float radius, bool airborne, bool held)
     {
-        var cable = new Route { Tip = Vector2.down * 3f, FreeRadius = radius };
-        var bodyVelocity = new Vector2(5f, -1f);
+        Route cable = new Route { Tip = Vector2.down * 3f, FreeRadius = radius };
+        Vector2 bodyVelocity = new Vector2(5f, -1f);
         Vector2 result = _controller.ConstrainVelocity(cable, cable.Tip, Vector2.zero, bodyVelocity,
             GravityDelta, 1f, airborne, true, Step, out bool loaded);
 
         Assert.That(loaded, Is.EqualTo(held));
+
         if (held)
             AssertVector(result, bodyVelocity);
         else
@@ -104,7 +128,7 @@ public sealed class CableMovementTests
     [Test]
     public void InwardMotionAndObstacleStopDoNotAuthorizeRelease()
     {
-        var cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
+        Route cable = new Route { Tip = Vector2.down * 3f, FreeRadius = 3f };
         _controller.ConstrainVelocity(cable, cable.Tip, Vector2.up, Vector2.up, GravityDelta,
             0f, true, true, Step, out bool loadedInward);
         cable.Obstacle = true;
@@ -118,10 +142,10 @@ public sealed class CableMovementTests
     [Test]
     public void LatestPivotDefinesTheTangentAndCorrectionCannotAddSpeed()
     {
-        var cable = new Route { LastPivot = new Vector2(3f, 2f), Tip = new Vector2(3f, -1f), FreeRadius = 3f };
+        Route cable = new Route { LastPivot = new Vector2(3f, 2f), Tip = new Vector2(3f, -1f), FreeRadius = 3f };
         Vector2 swing = _controller.ConstrainVelocity(cable, cable.Tip, Vector2.zero, Vector2.zero,
             GravityDelta, 1f, true, false, Step, out _);
-        Assert.That(swing.x, Is.GreaterThan(0.35f));
+        Assert.That(swing.x, Is.EqualTo(1.67f * Step).Within(Tolerance));
 
         cable.LastPivot = new Vector2(7f, 2f);
         Vector2 corrected = Solve(cable, Vector2.down);
@@ -131,7 +155,7 @@ public sealed class CableMovementTests
     [Test]
     public void ZeroRadiusProducesFiniteVelocityAndNoDisplacement()
     {
-        var cable = new Route();
+        Route cable = new Route();
         Vector2 predicted = Solve(cable, Vector2.right, Vector2.zero, GravityDelta, airborne: true) + GravityDelta;
         AssertVector(predicted, Vector2.zero);
     }
@@ -139,12 +163,58 @@ public sealed class CableMovementTests
     [Test]
     public void AirCorrectionPreservesVerticalSpeedAndDoesNotBrakeExistingFastFlight()
     {
-        var controller = new CableMovementController(new Settings());
-        var momentum = new Vector2(9f, -2f);
+        CableMovementController controller = new CableMovementController(new Settings());
+        Vector2 momentum = new Vector2(9f, -2f);
 
         AssertVector(controller.ApplyAirControl(momentum, 0f, Step), momentum);
         AssertVector(controller.ApplyAirControl(momentum, 1f, Step), momentum);
         AssertVector(controller.ApplyAirControl(momentum, -1f, Step), new Vector2(8.8f, -2f));
+    }
+
+    [TestCase(5f)]
+    [TestCase(15f)]
+    public void TimedReversalsReachHorizontalThenCoastToRest(float radius)
+    {
+        Route cable = new Route { Tip = Vector2.down * radius, FreeRadius = radius };
+        Vector2 velocity = Vector2.zero;
+        float direction = 1f;
+        int swings = 1;
+        int turns = 0;
+        bool coasting = false;
+
+        for (int i = 0; i < 5000; i++)
+        {
+            Vector2 previous = cable.Tip;
+            float input = coasting ? 0f : direction;
+            velocity = _controller.ConstrainVelocity(cable, previous, velocity, velocity,
+                GravityDelta, input, true, false, Step, out _) + GravityDelta;
+            cable.Tip += velocity * Step;
+            Assert.That(cable.Tip.y, Is.LessThan(0.0001f));
+
+            if (!coasting && cable.Tip.y >= -0.001f)
+            {
+                Assert.That(swings, Is.InRange(4, 6));
+                coasting = true;
+            }
+
+            if (Vector2.Dot(velocity, Vector2.Perpendicular(previous)) * direction < 0f)
+            {
+                direction = -direction;
+
+                if (coasting)
+                    turns++;
+                else
+                    swings++;
+            }
+
+            if (coasting && Mathf.Abs(cable.Tip.x) < radius * 0.005f && velocity.magnitude < 0.05f)
+            {
+                Assert.That(turns, Is.InRange(10, 13));
+                return;
+            }
+        }
+
+        Assert.Fail($"Swings {swings}, turns {turns}, final position {cable.Tip}");
     }
 
     private Vector2 Solve(Route cable, Vector2 drive, Vector2 body = default,
@@ -157,6 +227,7 @@ public sealed class CableMovementTests
     private sealed class Settings : ICableMovementData
     {
         public float MaxSwingSpeed => 4f;
+        public float SwingDamping => 0.76f;
         public float SwingAcceleration => 20f;
         public float AirControlAcceleration => 10f;
     }

@@ -29,15 +29,16 @@ internal sealed class RopeCollisionDetector
         _obstacles.Clear();
         _nodes.Clear();
         _nearby.Clear();
+
         if (_layers.value == 0 || maxLength == 0f)
             return;
 
-        var reach = Vector2.one * (maxLength + 0.001f);
-        var area = new Area(origin - reach, origin + reach, origin);
-        var shapes = new PhysicsShapeGroup2D();
-        var vertices = new List<Vector2>();
-        var samples = new List<Vector2>();
-        var hull = new List<Vector2>();
+        Vector2 reach = Vector2.one * (maxLength + 0.001f);
+        Area area = new Area(origin - reach, origin + reach, origin);
+        PhysicsShapeGroup2D shapes = new PhysicsShapeGroup2D();
+        List<Vector2> vertices = new List<Vector2>();
+        List<Vector2> samples = new List<Vector2>();
+        List<Vector2> hull = new List<Vector2>();
 
         foreach (Collider2D collider in UnityEngine.Object.FindObjectsByType<Collider2D>(FindObjectsSortMode.None))
         {
@@ -47,22 +48,26 @@ internal sealed class RopeCollisionDetector
             Bounds bounds = collider.bounds;
             Vector2 padding = Vector2.one * (_clearance + 0.001f);
             Vector2 lower = (Vector2)bounds.min - padding;
+
             if (!area.Intersects(new Area(lower, (Vector2)bounds.max + padding, lower)))
                 continue;
 
             shapes.Clear();
             collider.GetShapes(shapes);
             Matrix4x4 matrix = shapes.localToWorldMatrix;
+
             for (int index = 0; index < shapes.shapeCount; index++)
             {
                 PhysicsShape2D shape = shapes.GetShape(index);
                 vertices.Clear();
                 shapes.GetShapeVertices(index, vertices);
+
                 for (int vertex = 0; vertex < vertices.Count; vertex++)
                     vertices[vertex] = matrix.MultiplyPoint3x4(vertices[vertex]);
 
                 // Edges describe a chain. Closing or filling its convex hull would seal corridors.
                 float radius = (float)(shape.radius + _clearance + ShapePadding);
+
                 if (shape.shapeType == PhysicsShapeType2D.Edges)
                 {
                     for (int vertex = 1; vertex < vertices.Count; vertex++)
@@ -92,6 +97,7 @@ internal sealed class RopeCollisionDetector
 
         Vector2 min = vertices[start];
         Vector2 max = min;
+
         for (int index = start + 1; index < start + count; index++)
         {
             min = Vector2.Min(min, vertices[index]);
@@ -99,11 +105,13 @@ internal sealed class RopeCollisionDetector
         }
 
         Vector2 padding = Vector2.one * (radius * Circle[0].magnitude);
+
         if (!reachable.Intersects(new Area(min - padding, max + padding, min)))
             return;
 
         // Minkowski sum with a circumscribed polygon. Every chord stays outside the required disc.
         samples.Clear();
+
         for (int index = start; index < start + count; index++)
         {
             foreach (Vector2 offset in Circle)
@@ -116,6 +124,7 @@ internal sealed class RopeCollisionDetector
         hull.RemoveAt(hull.Count - 1);
         AddHullSide(samples, hull, samples.Count - 1, -1, -1);
         hull.RemoveAt(hull.Count - 1);
+
         if (hull.Count >= 3)
             _obstacles.Add(new Obstacle(hull.ToArray()));
     }
@@ -123,12 +132,15 @@ internal sealed class RopeCollisionDetector
     private static void AddHullSide(List<Vector2> samples, List<Vector2> hull, int start, int end, int step)
     {
         int initialCount = hull.Count;
+
         for (int index = start; index != end; index += step)
         {
             Vector2 point = samples[index];
+
             while (hull.Count >= initialCount + 2 &&
                    Cross(hull[^1] - hull[^2], point - hull[^1]) <= 0)
                 hull.RemoveAt(hull.Count - 1);
+
             hull.Add(point);
         }
     }
@@ -137,11 +149,13 @@ internal sealed class RopeCollisionDetector
     {
         Query(new Area(start, end, start));
         double first = double.PositiveInfinity;
+
         foreach (Obstacle obstacle in _nearby)
         {
             if (obstacle.TryEnter(start, end, out double time))
                 first = Math.Min(first, time);
         }
+
         return first;
     }
 
@@ -155,43 +169,52 @@ internal sealed class RopeCollisionDetector
         side = Math.Sign(sweep);
         double oldLength = Distance(from, pivot);
         double newLength = Distance(to, pivot);
+
         if (Math.Abs(sweep) <= PositionTolerance * Math.Max(oldLength, newLength))
             return false;
 
         Query(new Area(pivot, from, to));
         Vector2 motion = to - from;
         double furthest = 0;
+
         foreach (Obstacle obstacle in _nearby)
         {
             Vector2[] vertices = obstacle.Vertices;
+
             for (int index = 0; index < vertices.Length; index++)
             {
                 Vector2 candidate = vertices[index];
                 Vector2 ray = candidate - pivot;
                 double rayLength = Distance(candidate, pivot);
+
                 if (rayLength <= PositionTolerance)
                     continue;
 
                 double denominator = Cross(ray, motion);
+
                 if (side * denominator <= 0)
                     continue;
 
                 double hitTime = -Cross(ray, oldLeg) / denominator;
+
                 if (hitTime >= 1 || hitTime > time + 1e-9 || Cross(ray, oldLeg) * side > PositionTolerance * rayLength)
                     continue;
 
                 double along = Dot(ray, oldLeg) + hitTime * Dot(ray, motion);
+
                 if (along < (rayLength - PositionTolerance) * rayLength)
                     continue;
 
                 Vector2 previous = vertices[(index + vertices.Length - 1) % vertices.Length];
                 Vector2 next = vertices[(index + 1) % vertices.Length];
+
                 // A vertex left behind by an unwrap must not immediately catch the same ray.
                 if (Math.Max(side * Cross(ray, previous - candidate), side * Cross(ray, next - candidate))
                     <= PositionTolerance * rayLength)
                     continue;
 
                 hitTime = Math.Max(0, hitTime);
+
                 if (Math.Abs(hitTime - time) <= 1e-9 && rayLength <= furthest)
                     continue;
 
@@ -200,12 +223,14 @@ internal sealed class RopeCollisionDetector
                 furthest = rayLength;
             }
         }
+
         return !double.IsPositiveInfinity(time);
     }
 
     private void Query(Area area)
     {
         _nearby.Clear();
+
         if (_nodes.Count != 0)
             QueryNode(0, area);
     }
@@ -213,6 +238,7 @@ internal sealed class RopeCollisionDetector
     private void QueryNode(int index, Area area)
     {
         Node node = _nodes[index];
+
         if (!node.Bounds.Intersects(area))
             return;
 
@@ -233,11 +259,13 @@ internal sealed class RopeCollisionDetector
     private int BuildNode(int first, int count)
     {
         Area bounds = _obstacles[first].Bounds;
+
         for (int i = first + 1; i < first + count; i++)
             bounds = bounds.Union(_obstacles[i].Bounds);
 
         int index = _nodes.Count;
         _nodes.Add(new Node(bounds, first, count, 0));
+
         if (count <= LeafSize)
             return index;
 
@@ -252,13 +280,15 @@ internal sealed class RopeCollisionDetector
 
     private static Vector2[] CreateCircle()
     {
-        var vertices = new Vector2[CircleSides];
+        Vector2[] vertices = new Vector2[CircleSides];
         double factor = 1 / Math.Cos(Math.PI / CircleSides);
+
         for (int index = 0; index < vertices.Length; index++)
         {
             double angle = (index + 0.5) * 2 * Math.PI / CircleSides;
             vertices[index] = new Vector2((float)(Math.Cos(angle) * factor), (float)(Math.Sin(angle) * factor));
         }
+
         return vertices;
     }
 
@@ -273,6 +303,7 @@ internal sealed class RopeCollisionDetector
             Vertices = vertices;
             _normals = new Vector2[vertices.Length];
             Bounds = new Area(vertices[0], vertices[0], vertices[0]);
+
             for (int index = 0; index < vertices.Length; index++)
             {
                 Vector2 point = vertices[index];
@@ -287,17 +318,21 @@ internal sealed class RopeCollisionDetector
         {
             enter = 0;
             double exit = 1;
+
             for (int index = 0; index < Vertices.Length; index++)
             {
                 // Use open interiors so the solver can keep segments on supporting faces.
                 double from = Dot(_normals[index], start - Vertices[index]) - PositionTolerance;
                 double to = Dot(_normals[index], end - Vertices[index]) - PositionTolerance;
+
                 if (from <= 0 && to <= 0)
                     return false;
+
                 if (from > 0 && to > 0)
                     continue;
 
                 double time = from / (from - to);
+
                 if (from <= 0)
                     enter = Math.Max(enter, time);
                 else
@@ -306,6 +341,7 @@ internal sealed class RopeCollisionDetector
                 if (enter >= exit)
                     return false;
             }
+
             return true;
         }
     }

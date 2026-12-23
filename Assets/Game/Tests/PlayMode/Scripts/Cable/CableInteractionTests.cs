@@ -1,4 +1,5 @@
 using System;
+using R3;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -12,9 +13,9 @@ public sealed class CableInteractionTests : CableInputFixture
     public void SourceGivesPressedCableAndStartsDragOnTheSameGesture()
     {
         InteractionTestCable cable = CreateCable();
-        var sourceObject = cable.gameObject;
+        GameObject sourceObject = cable.gameObject;
         sourceObject.AddComponent<BoxCollider2D>();
-        var button = sourceObject.AddComponent<InteractionTestButton>();
+        InteractionTestButton button = sourceObject.AddComponent<InteractionTestButton>();
         Sources.Hit = sourceObject.AddComponent<RopePickup>();
 
         Assert.That(cable.EndBody.gameObject.activeSelf, Is.False);
@@ -34,7 +35,7 @@ public sealed class CableInteractionTests : CableInputFixture
     public void RejectedPressDoesNotBecomeASecondPressWhenThePlayerEntersRange()
     {
         InteractionTestCable cable = CreateCable();
-        var source = new InteractionTestSource(cable) { Position = Vector2.right * 6f };
+        InteractionTestSource source = new InteractionTestSource(cable) { Position = Vector2.right * 6f };
         Sources.Hit = source;
 
         Press(true);
@@ -51,7 +52,7 @@ public sealed class CableInteractionTests : CableInputFixture
     public void OnlyAReachedSocketTakesPriorityOverInventory()
     {
         InteractionTestCable cable = BeginDrag();
-        var socket = new InteractionTestSocket(CreateObject("Socket").transform);
+        InteractionTestSocket socket = new InteractionTestSocket(CreateObject("Socket").transform);
         MoveEnd(cable, new Vector2(2f, 0f));
         socket.ConnectionPoint.position = cable.End.Position;
         Sockets.Hit = socket;
@@ -74,9 +75,10 @@ public sealed class CableInteractionTests : CableInputFixture
     public void UnreachedOrOccupiedSocketReturnsCableWithoutFallback(bool occupied)
     {
         InteractionTestCable cable = BeginDrag();
-        var socket = new InteractionTestSocket(CreateObject("Socket").transform);
+        InteractionTestSocket socket = new InteractionTestSocket(CreateObject("Socket").transform);
         socket.ConnectionPoint.position = Vector2.right * 2;
         InteractionTestCable existing = occupied ? CreateCable() : null;
+
         if (occupied)
         {
             socket.TryConnect(existing);
@@ -99,7 +101,7 @@ public sealed class CableInteractionTests : CableInputFixture
     {
         InteractionTestCable cable = BeginDrag();
         cable.Tracking = RopeTrackingState.Blocked;
-        var socket = new InteractionTestSocket(CreateObject("Socket").transform);
+        InteractionTestSocket socket = new InteractionTestSocket(CreateObject("Socket").transform);
         Sockets.Hit = socket;
 
         Press(false);
@@ -120,7 +122,7 @@ public sealed class CableInteractionTests : CableInputFixture
     public void SourceRecallsConnectedCableWithoutGivingAnEnd()
     {
         InteractionTestCable cable = BeginDrag();
-        var socket = new InteractionTestSocket(CreateObject("Socket").transform);
+        InteractionTestSocket socket = new InteractionTestSocket(CreateObject("Socket").transform);
         Sockets.Hit = socket;
         Press(false);
         Assert.That(socket.Occupant, Is.SameAs(cable));
@@ -153,7 +155,7 @@ public sealed class CableInteractionTests : CableInputFixture
     {
         InteractionTestCable cable = BeginDrag();
         cable.EndBody.AllowedPosition = new Vector2(0.25f, 0f);
-        var transferator = new Transferator<ITransferable>();
+        Transferator<ITransferable> transferator = new Transferator<ITransferable>();
 
         transferator.Transfer(Vector2.right, cable.End);
         yield return new WaitForFixedUpdate();
@@ -215,25 +217,27 @@ public abstract class CableInputFixture
     public void TearDown()
     {
         _presenter.Dispose();
+
         for (int index = _objects.Count - 1; index >= 0; index--)
         {
             if (_objects[index] != null)
                 UnityEngine.Object.DestroyImmediate(_objects[index]);
         }
+
         _objects.Clear();
     }
 
     protected GameObject CreateObject(string name)
     {
-        var result = new GameObject(name);
+        GameObject result = new GameObject(name);
         _objects.Add(result);
         return result;
     }
 
     protected InteractionTestCable CreateCable()
     {
-        var cable = CreateObject("Cable").AddComponent<InteractionTestCable>();
-        var end = CreateObject("End");
+        InteractionTestCable cable = CreateObject("Cable").AddComponent<InteractionTestCable>();
+        GameObject end = CreateObject("End");
         end.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Kinematic;
         cable.EndBody = end.AddComponent<InteractionTestEnd>();
         cable.EndBody.Cable = cable;
@@ -291,7 +295,7 @@ public sealed class InteractionTestDrag : ITransferator<ITransferable>
 public sealed class InteractionTestButton : MonoBehaviour, ICableButton
 {
     public bool IsPressed => true;
-    public event Action<bool> PressedChanged { add { } remove { } }
+    public Observable<bool> PressedChanged => Observable.Empty<bool>();
 }
 
 public sealed class InteractionTestSource : ICableSource
@@ -326,6 +330,7 @@ public sealed class InteractionTestSocket : ICableSocket
     {
         if (Occupant != null)
             return false;
+
         Occupant = cable;
         return true;
     }
@@ -395,8 +400,10 @@ public sealed class InteractionTestCable : MonoBehaviour, ICable
     public bool TryCarry(IInventoryContainer inventory, Transform mount)
     {
         CarryCalls++;
+
         if (!AllowCarry)
             return false;
+
         _slot = inventory;
         _slot.Set(End);
         State = CableState.Carried;
@@ -406,8 +413,10 @@ public sealed class InteractionTestCable : MonoBehaviour, ICable
     public bool TryDock(ICableSocket socket)
     {
         DockCalls++;
+
         if (!socket.TryConnect(this))
             return false;
+
         _socket = socket;
         State = CableState.Connected;
         return true;
@@ -416,8 +425,10 @@ public sealed class InteractionTestCable : MonoBehaviour, ICable
     public bool TryGrab()
     {
         GrabCalls++;
+
         if (!AllowGrab)
             return false;
+
         ReleaseAttachment();
         State = CableState.Held;
         return true;

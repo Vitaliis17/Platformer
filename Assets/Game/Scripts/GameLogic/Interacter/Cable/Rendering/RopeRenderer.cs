@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(LineRenderer))]
@@ -31,7 +32,8 @@ public sealed class RopeRenderer : MonoBehaviour, ICableView
         }
 
         _debugCable = cable;
-        var points = cable.Path.Points;
+        IReadOnlyList<Vector2> points = cable.Path.Points;
+
         if (points == null || points.Count < 2 || cable.Path.Length <= 0f)
         {
             ClearLine();
@@ -40,6 +42,7 @@ public sealed class RopeRenderer : MonoBehaviour, ICableView
 
         _line.widthMultiplier = 2f * cable.Radius;
         _line.positionCount = points.Count;
+
         for (int i = 0; i < points.Count; i++)
             _line.SetPosition(i, OnPlane(points[i], cable.PlaneZ));
 
@@ -68,11 +71,12 @@ public sealed class RopeRenderer : MonoBehaviour, ICableView
         if (!_drawGizmos || _debugCable?.Path == null)
             return;
 
-        var path = _debugCable.Path;
-        var points = path.Points;
+        ICablePath path = _debugCable.Path;
+        IReadOnlyList<Vector2> points = path.Points;
         float z = _debugCable.PlaneZ;
         Color previousColor = Gizmos.color;
         Gizmos.color = Color.cyan;
+
         for (int i = 1; points != null && i < points.Count - 1; i++)
             Gizmos.DrawWireSphere(OnPlane(points[i], z), _debugCable.Radius);
 

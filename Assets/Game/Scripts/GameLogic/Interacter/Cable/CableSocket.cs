@@ -1,4 +1,5 @@
 using System;
+using R3;
 using UnityEngine;
 
 [DisallowMultipleComponent]
@@ -7,12 +8,14 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
     [SerializeField] private Transform _connectionPoint;
 
     private ICableButton _button;
+    private IDisposable _buttonSubscription;
+    private readonly Subject<bool> _pressedChanged = new();
 
     public Transform ConnectionPoint => _connectionPoint;
     public ICable Occupant { get; private set; }
 
     internal bool IsPressed { get; private set; }
-    internal event Action<bool> PressedChanged;
+    internal Observable<bool> PressedChanged => _pressedChanged;
 
     public bool TryConnect(ICable cable)
     {
@@ -20,12 +23,13 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
             return false;
 
         ICableButton button = cable.Button;
+
         if (IsMissing(button) || !HasSingleMachine())
             return false;
 
         Occupant = cable;
         _button = button;
-        _button.PressedChanged += OnButtonChanged;
+        _buttonSubscription = _button.PressedChanged.Subscribe(OnButtonChanged);
         SetPressed(_button.IsPressed);
         return true;
     }
@@ -35,7 +39,8 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
         if (Occupant == null || !ReferenceEquals(Occupant, cable))
             return;
 
-        _button.PressedChanged -= OnButtonChanged;
+        _buttonSubscription?.Dispose();
+        _buttonSubscription = null;
         _button = null;
         Occupant = null;
         SetPressed(false);
@@ -48,6 +53,8 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
     }
 
     private void OnDisable() => Disconnect(Occupant);
+
+    private void OnDestroy() => _pressedChanged.Dispose();
 
     private bool HasSingleMachine() =>
         TryGetComponent<LaserMachine>(out _) != TryGetComponent<InverseLaserMachine>(out _);
@@ -63,6 +70,6 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
             return;
 
         IsPressed = isPressed;
-        PressedChanged?.Invoke(isPressed);
+        _pressedChanged.OnNext(isPressed);
     }
 }

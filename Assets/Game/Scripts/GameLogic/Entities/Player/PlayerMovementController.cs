@@ -43,6 +43,7 @@ public class PlayerMovementController : IInitializable, IDisposable
             bool allowGroundJump = _animationNameContainer.CurrentAnimationName != AnimationNames.Falling
                 && _animationNameContainer.CurrentAnimationName != AnimationNames.Landing
                 && _groundChecker.HaveTriggered();
+
             if (!_player.TryQueueCableJump(allowGroundJump) && allowGroundJump)
                 _player.Jump();
         }));

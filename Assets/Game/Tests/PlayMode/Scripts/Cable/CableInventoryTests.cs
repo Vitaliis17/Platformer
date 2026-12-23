@@ -57,6 +57,7 @@ public sealed class CableInventoryTests : CableInputFixture
     public void OccupiedSlotOrLifecycleRefusalReturnsCable(bool occupied)
     {
         Item existing = occupied ? CreateItem<Box>() : null;
+
         if (occupied)
             Slot.Set(existing);
 
@@ -68,8 +69,10 @@ public sealed class CableInventoryTests : CableInputFixture
         Assert.That(cable.CarryCalls, Is.EqualTo(occupied ? 0 : 1));
         Assert.That(cable.ReturnCalls, Is.EqualTo(1));
         Assert.That(Slot.IsEmpty(), Is.EqualTo(!occupied));
+
         if (occupied)
             Assert.That(Slot.IsEqual(existing), Is.True);
+
         Assert.That(Hands.IsEmpty(), Is.True);
     }
 
@@ -161,7 +164,7 @@ public sealed class CableInventoryTests : CableInputFixture
         itemObject.AddComponent<Rigidbody2D>();
         itemObject.AddComponent<BoxCollider2D>();
         T item = itemObject.AddComponent<T>();
-        var container = new DiContainer();
+        DiContainer container = new DiContainer();
         container.Bind<IRigidbodyData>().FromInstance(new TestBodyData());
         container.Inject(item);
         return item;

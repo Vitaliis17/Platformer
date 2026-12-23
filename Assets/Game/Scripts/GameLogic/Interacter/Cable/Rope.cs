@@ -20,6 +20,8 @@ public sealed class Rope : MonoBehaviour, ICable
     [SerializeField, HideInInspector] private float _tighteningSpeed = 18f;
 
     private ICablePathFactory _pathFactory;
+    [InjectOptional] private IZoneChecker _zone;
+    [InjectOptional] private IHavePosition _player;
     private ICablePath _path;
     private ICableView[] _views;
     private IInventoryContainer _inventory;
@@ -29,6 +31,8 @@ public sealed class Rope : MonoBehaviour, ICable
     private Vector3 _origin;
     private Vector2 _positionBeforeBlocking;
     private bool _awaitingHeldStep;
+    private Vector2? _safeCarriedPosition;
+    private bool _recoveringFromObstacle;
     private bool _ownsEnd;
     private bool _reportedConfigurationError;
 
@@ -98,10 +102,12 @@ public sealed class Rope : MonoBehaviour, ICable
             return false;
 
         Vector3 destination = mount.position;
+
         if (!Reaches(_path.Evaluate(destination, false), destination))
             return false;
 
         inventory.Set(_cableEnd);
+
         if (!inventory.IsEqual(_cableEnd))
             return false;
 
@@ -116,10 +122,12 @@ public sealed class Rope : MonoBehaviour, ICable
             return false;
 
         Transform mount = socket.ConnectionPoint;
+
         if (!IsValidMount(mount))
             return false;
 
         Vector3 destination = mount.position;
+
         if (!Reaches(_path.Evaluate(destination, false), destination) || !socket.TryConnect(this))
             return false;
 
@@ -135,7 +143,28 @@ public sealed class Rope : MonoBehaviour, ICable
             return false;
 
         TrackMountPosition();
+
+        if (ReturnIfOutsideReach())
+            return false;
+
         Vector3 position = _cableEnd.transform.position;
+        bool needsRecovery = State == CableState.Carried &&
+            _cableEnd.OverlapsObstacle(position, _obstacleLayers);
+
+        if (needsRecovery)
+        {
+            Vector2 safe = _safeCarriedPosition ?? _path.Tip;
+
+            if (_cableEnd.OverlapsObstacle(safe, _obstacleLayers) ||
+                !Reaches(_path.Evaluate(safe, false), safe))
+                return false;
+
+            position = AtCablePlane(safe);
+            _path.Evaluate(safe, true);
+            Tracking = RopeTrackingState.Following;
+        }
+
+        _recoveringFromObstacle = needsRecovery;
         ReleaseDestination();
         State = CableState.Held;
         _cableEnd.SetMode(State);
@@ -150,13 +179,15 @@ public sealed class Rope : MonoBehaviour, ICable
             return;
 
         if (State == CableState.Held && Tracking == RopeTrackingState.Following && _cableEnd != null)
-            TrackHeldPosition(_cableEnd.Rigidbody.position);
-        else if ((State == CableState.Carried || State == CableState.Connected) && HasDestination())
+            TrackFreeEnd(_cableEnd.Rigidbody.position);
+        else if (Tracking == RopeTrackingState.Following &&
+                 (State == CableState.Carried || State == CableState.Connected) && HasDestination())
             TrackMountPosition();
 
         State = CableState.Returning;
         ReleaseDestination();
         Tracking = RopeTrackingState.Following;
+
         if (_cableEnd != null)
         {
             _cableEnd.SetMode(State);
@@ -178,10 +209,21 @@ public sealed class Rope : MonoBehaviour, ICable
             return target;
 
         CableMove preview = _path.Evaluate(target, false);
+
+        if (_recoveringFromObstacle)
+        {
+            if (preview.HitObstacle || _cableEnd.OverlapsObstacle(preview.Position, _obstacleLayers))
+                return _cableEnd.Rigidbody.position;
+
+            _recoveringFromObstacle = false;
+        }
+
         if (!preview.HitObstacle)
             return preview.Position;
 
         _path.Evaluate(target, true);
+        Debug.Log(Tracking);
+
         Tracking = RopeTrackingState.Blocked;
         _positionBeforeBlocking = _cableEnd.Rigidbody.position;
         _awaitingHeldStep = true;
@@ -205,6 +247,7 @@ public sealed class Rope : MonoBehaviour, ICable
 
         // The last physics step this frame may have advanced a MovePosition or a mount.
         TrackEnd();
+
         if (State != CableState.Inactive)
             RefreshViews();
     }
@@ -222,7 +265,7 @@ public sealed class Rope : MonoBehaviour, ICable
 
         if (State == CableState.Held)
         {
-            TrackHeldPosition(_cableEnd.Rigidbody.position);
+            TrackFreeEnd(_cableEnd.Rigidbody.position);
             return;
         }
 
@@ -233,16 +276,35 @@ public sealed class Rope : MonoBehaviour, ICable
         }
 
         TrackMountPosition();
+        ReturnIfOutsideReach();
+    }
+
+    private bool ReturnIfOutsideReach()
+    {
+        if (State != CableState.Carried || Tracking != RopeTrackingState.Blocked ||
+            _zone == null || _player == null || _zone.IsInside(_player.Position, _path.Tip))
+            return false;
+
+        ReturnToSource();
+        return true;
     }
 
     private void TrackMountPosition()
     {
         Vector2 position = _mount.position;
-        if (!position.Equals(_path.Tip))
+
+        if (State == CableState.Carried)
+            TrackFreeEnd(position);
+        else if (!position.Equals(_path.Tip))
             _path.Evaluate(position, true);
+
+        if (State == CableState.Carried && Tracking == RopeTrackingState.Following &&
+            !_cableEnd.OverlapsObstacle(position, _obstacleLayers) &&
+            (position - _path.Tip).sqrMagnitude <= PositionTolerance * PositionTolerance)
+            _safeCarriedPosition = position;
     }
 
-    private void TrackHeldPosition(Vector2 position)
+    private void TrackFreeEnd(Vector2 position)
     {
         if (Tracking == RopeTrackingState.Blocked)
         {
@@ -290,11 +352,17 @@ public sealed class Rope : MonoBehaviour, ICable
 
     private void Attach(CableState state, Transform mount, Vector3 destination)
     {
+        _safeCarriedPosition = null;
+        _recoveringFromObstacle = false;
         _path.Evaluate(destination, true);
         _mount = mount;
         State = state;
         _cableEnd.SetMode(State);
         _cableEnd.Place(mount, destination);
+
+        if (State == CableState.Carried && !_cableEnd.OverlapsObstacle(destination, _obstacleLayers))
+            _safeCarriedPosition = destination;
+
         RefreshViews();
     }
 
@@ -308,12 +376,15 @@ public sealed class Rope : MonoBehaviour, ICable
 
         if (IsAvailable(inventory) && inventory.IsEqual(_cableEnd))
             inventory.Get();
+
         if (IsAvailable(socket) && ReferenceEquals(socket.Occupant, this))
             socket.Disconnect(this);
     }
 
     private void ResetCable()
     {
+        _safeCarriedPosition = null;
+        _recoveringFromObstacle = false;
         State = CableState.Inactive;
         Tracking = RopeTrackingState.Following;
         _awaitingHeldStep = false;
@@ -324,11 +395,39 @@ public sealed class Rope : MonoBehaviour, ICable
         if (_ownsEnd && _cableEnd != null)
         {
             _cableEnd.SetMode(State);
-            _cableEnd.Place(_homeParent, _origin);
+
             _cableEnd.gameObject.SetActive(false);
+
+            RestoreEndParent();
         }
 
         HideViews();
+    }
+
+    private async void RestoreEndParent()
+    {
+        // Unity locks transforms while their hierarchy is being disabled.
+        Transform parent = _cableEnd.transform.parent;
+
+        if (parent == _homeParent)
+        {
+            _cableEnd.transform.position = _origin;
+            return;
+        }
+
+        if (_homeParent != null && !_homeParent.gameObject.activeInHierarchy ||
+            parent != null && !parent.gameObject.activeInHierarchy)
+        {
+            if (parent != null && parent.gameObject.activeInHierarchy)
+                _cableEnd.transform.SetParent(null, true);
+
+            await Awaitable.NextFrameAsync();
+
+            if (this == null || _cableEnd == null || State != CableState.Inactive)
+                return;
+        }
+
+        _cableEnd.Place(_homeParent, _origin);
     }
 
     private void OnDisable()

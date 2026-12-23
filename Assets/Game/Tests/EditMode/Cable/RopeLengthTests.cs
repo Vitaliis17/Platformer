@@ -16,7 +16,7 @@ public sealed class RopeLengthTests
     public void ResetAndZeroLengthHaveOnePoint()
     {
         _path.Evaluate(new Vector2(3, 0), true);
-        var origin = new Vector2(4, 7);
+        Vector2 origin = new Vector2(4, 7);
         _path.Reset(origin);
 
         Assert.That(_path.Points, Is.EqualTo(new[] { origin }));

@@ -1,5 +1,7 @@
+using R3;
+
 public interface ICableButton
 {
     bool IsPressed { get; }
-    event System.Action<bool> PressedChanged;
+    Observable<bool> PressedChanged { get; }
 }

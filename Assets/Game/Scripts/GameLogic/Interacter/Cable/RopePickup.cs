@@ -4,7 +4,7 @@ using UnityEngine;
 public sealed class RopePickup : MonoBehaviour, ICableSource
 {
     [SerializeField] private Rope _rope;
-    [SerializeField] private MonoBehaviour _button;
+    [SerializeField] private InteractiveButton _button;
 
     public Vector2 Position => transform.position;
 
@@ -21,10 +21,12 @@ public sealed class RopePickup : MonoBehaviour, ICableSource
     {
         end = null;
         ICable cable = Cable;
+
         if (cable == null || cable.State != CableState.Inactive)
             return false;
 
-        ICableButton button = _button != null ? _button as ICableButton : GetComponentInParent<ICableButton>();
+        ICableButton button = _button != null ? _button : GetComponentInParent<ICableButton>();
+
         if (button == null || !cable.TryBegin(button))
             return false;
 
@@ -42,6 +44,7 @@ public sealed class RopePickup : MonoBehaviour, ICableSource
     public bool TryRecall()
     {
         ICable cable = Cable;
+
         if (cable == null || (cable.State != CableState.Carried && cable.State != CableState.Connected))
             return false;
 

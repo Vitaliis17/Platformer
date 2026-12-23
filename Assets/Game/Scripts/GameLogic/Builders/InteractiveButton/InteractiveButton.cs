@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Zenject;
@@ -11,10 +10,11 @@ public class InteractiveButton : MonoBehaviour, ICableButton
     [Inject(Id = IdNames.Button)] private IHaveActivityWithEvent _activiter;
 
     private readonly HashSet<Collider2D> _contacts = new();
+    private readonly Subject<bool> _pressedChanged = new();
     private bool _started;
 
     public bool IsPressed => _contacts.Count != 0;
-    public event Action<bool> PressedChanged;
+    public Observable<bool> PressedChanged => _pressedChanged;
 
     private void Start()
     {
@@ -62,16 +62,19 @@ public class InteractiveButton : MonoBehaviour, ICableButton
         PublishChange(wasPressed);
     }
 
+    private void OnDestroy() => _pressedChanged.Dispose();
+
     private void PublishChange(bool wasPressed)
     {
         bool isPressed = IsPressed;
+
         if (wasPressed == isPressed)
             return;
 
         if (isPressed && _started)
             _activiter.Activate();
 
-        PressedChanged?.Invoke(isPressed);
+        _pressedChanged.OnNext(isPressed);
     }
 
     private async UniTask SetDeactivation()

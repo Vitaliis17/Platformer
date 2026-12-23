@@ -30,14 +30,14 @@ public sealed class CableSwingTests
         playerObject.AddComponent<BoxCollider2D>();
         _player = playerObject.AddComponent<Player>();
 
-        var mount = Create("Inventory").transform;
+        Transform mount = Create("Inventory").transform;
         mount.SetParent(playerObject.transform, false);
         mount.localPosition = new Vector3(0.35f, 0.65f, 0f);
         _inventory = mount.gameObject.AddComponent<InventoryContainer>();
         _ground = AddTrigger("Ground checker");
         _ladder = AddTrigger("Ladder checker");
 
-        var container = new DiContainer();
+        DiContainer container = new DiContainer();
         container.Bind<ITransportable>().WithId(IdNames.Horizontal).FromInstance(new TestMover(Vector2.right));
         container.Bind<ITransportable>().WithId(IdNames.Vertical).FromInstance(new TestMover(Vector2.up));
         container.Bind<IHaveMultiplier>().WithId(IdNames.Movement).FromInstance(new TestMultiplier(1f));
@@ -78,8 +78,8 @@ public sealed class CableSwingTests
         }
 
         Vector2 momentum = _body.linearVelocity;
-        Assert.That(momentum.x, Is.GreaterThan(2f));
-        Assert.That(momentum.y, Is.GreaterThan(0.05f));
+        Assert.That(momentum.x, Is.InRange(0.45f, 0.8f));
+        Assert.That(momentum.y, Is.GreaterThan(0.01f));
         QueueJump(allowGroundJump: false);
         Tick(input: -1f);
 
@@ -115,7 +115,7 @@ public sealed class CableSwingTests
     {
         Carry((Vector2)_inventory.transform.position, 20f);
         Step();
-        var momentum = new Vector2(5f, -2f);
+        Vector2 momentum = new Vector2(5f, -2f);
         _body.linearVelocity = momentum;
 
         Assert.That(_carried.TryGrab(), Is.True);
@@ -126,7 +126,7 @@ public sealed class CableSwingTests
         Tick(input: -1f);
         AssertVector(_body.linearVelocity, momentum + Vector2.left * (8f * Time.fixedDeltaTime));
 
-        var groundContact = Create("Ground contact").AddComponent<BoxCollider2D>();
+        BoxCollider2D groundContact = Create("Ground contact").AddComponent<BoxCollider2D>();
         _ground.SendMessage("OnTriggerEnter2D", groundContact);
         _player.MoveHorizontal(2f);
         Tick(input: -1f);
@@ -142,7 +142,7 @@ public sealed class CableSwingTests
     {
         Vector2 mount = _inventory.transform.position;
         Carry(mount, 1f);
-        var contact = Create("Trigger contact").AddComponent<BoxCollider2D>();
+        BoxCollider2D contact = Create("Trigger contact").AddComponent<BoxCollider2D>();
         _ground.SendMessage("OnTriggerEnter2D", contact);
         QueueJump(allowGroundJump: true);
         Tick();
@@ -204,6 +204,19 @@ public sealed class CableSwingTests
         AssertVector(_body.linearVelocity, new Vector2(0f, 2f));
     }
 
+    [Test]
+    public void BlockedCableKeepsSlotAndReleasesMomentum()
+    {
+        Carry((Vector2)_inventory.transform.position + Vector2.up, 1f);
+        Tick();
+        Vector2 flight = new Vector2(4f, -3f);
+        _body.linearVelocity = flight;
+        _carried.Tracking = RopeTrackingState.Blocked;
+        Tick();
+        AssertVector(_body.linearVelocity, flight);
+        Assert.That(_inventory.IsEqual(_carried.End), Is.True);
+    }
+
     private void Carry(Vector2 pivot, float radius)
     {
         _carried = Create("Carried cable").AddComponent<CableSwingTestHandle>();
@@ -215,6 +228,7 @@ public sealed class CableSwingTests
     {
         Tick(input);
         Simulate();
+
         if (_carried.State == CableState.Carried)
             _carried.CommitActualMount();
     }
@@ -236,7 +250,7 @@ public sealed class CableSwingTests
 
     private GameObject Create(string name)
     {
-        var instance = new GameObject(name);
+        GameObject instance = new GameObject(name);
         SceneManager.MoveGameObjectToScene(instance, _scene);
         return instance;
     }
@@ -298,7 +312,7 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
     public bool IsTaut => RemainingLength <= 0.001f;
     public float MaxLength => FreeRadius;
     public CableState State { get; private set; } = CableState.Held;
-    public RopeTrackingState Tracking => RopeTrackingState.Following;
+    public RopeTrackingState Tracking { get; set; } = RopeTrackingState.Following;
     public IReadOnlyList<Vector2> Points => throw new NotSupportedException();
     public ICableButton Button => null;
     public float ReconnectDistance => 0f;
@@ -317,6 +331,7 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
     {
         if (!inventory.IsEmpty())
             return false;
+
         _inventory = inventory;
         _mount = mount;
         _inventory.Set(this);
@@ -331,6 +346,7 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
     {
         if (State != CableState.Carried)
             return false;
+
         _inventory.Get();
         State = CableState.Held;
         return true;

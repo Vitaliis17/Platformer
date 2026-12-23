@@ -16,7 +16,7 @@ public class LaserMachine : MonoBehaviour
     {
         if (TryGetComponent(out _socket))
         {
-            _socket.PressedChanged += ApplyCableState;
+            _socket.PressedChanged.Subscribe(ApplyCableState).AddTo(this);
             ApplyCableState(_socket.IsPressed);
             return;
         }
@@ -38,13 +38,13 @@ public class LaserMachine : MonoBehaviour
         if (_socket == null)
             return;
 
-        _socket.PressedChanged -= ApplyCableState;
         _socket.Disconnect(_socket.Occupant);
     }
 
     private void ApplyCableState(bool isPressed)
     {
         _collider.enabled = !isPressed;
+
         if (isPressed)
             _laser.Deactivate();
         else
