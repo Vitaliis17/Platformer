@@ -13,8 +13,14 @@ public class RaycasterInstaller : MonoInstaller
     {
         Container.BindInterfacesTo<RaycastPresenter>().AsSingle();
 
-        Container.Bind<Raycaster<ITransferable>>().AsSingle().WithArguments(_interactableLayer);
-        Container.Bind<IRaycaster<ITransferable>>().FromMethod(ctx => ctx.Container.Resolve<Raycaster<ITransferable>>()).AsSingle();
+        Container.Bind<InteractionTargetSelector>().AsSingle();
+
+        // Resolve specialised behaviours before the default item behaviour.
+        Container.Bind<IHoldBehaviour>().To<CableHoldBehaviour>().AsSingle();
+        Container.Bind<IHoldBehaviour>().To<ItemHoldBehaviour>().AsSingle();
+
+        Container.Bind<IRaycaster<IPointerInteractable>>().To<Raycaster<IPointerInteractable>>()
+            .AsSingle().WithArguments(_interactableLayer);
 
         Container.Bind<IRaycaster<IInventoryContainer>>().FromInstance(new TargetRaycaster<IInventoryContainer>(_inventoryContainerLayer));
         Container.Bind<IRaycaster<ICableSource>>().FromInstance(new TargetRaycaster<ICableSource>(_cableSourceLayer));
@@ -27,6 +33,7 @@ public class RaycasterInstaller : MonoInstaller
     {
         private readonly LayerMask _layers;
 
+        [Inject]
         public TargetRaycaster(LayerMask layers)
             => _layers = layers;
 

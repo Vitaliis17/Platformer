@@ -8,27 +8,15 @@ public sealed class RopePickup : MonoBehaviour, ICableSource
 
     public Vector2 Position => transform.position;
 
-    public CableState CableState => _rope.State;
-
-    public bool TryTake(out ITransferable end)
+    public ITransferable OnPointerPress()
     {
-        end = null;
+        if (_rope.State == CableState.Carried || _rope.State == CableState.Connected)
+        {
+            _rope.ReturnToSource();
 
-        if (_rope.TryBegin(_button) == false)
-            return false;
+            return null;
+        }
 
-        end = _rope.End;
-
-        return true;
-    }
-
-    public bool TryRecall()
-    {
-        if (CableState != CableState.Carried && CableState != CableState.Connected)
-            return false;
-
-        _rope.ReturnToSource();
-
-        return true;
+        return _rope.TryBegin(_button) ? _rope.End : null;
     }
 }

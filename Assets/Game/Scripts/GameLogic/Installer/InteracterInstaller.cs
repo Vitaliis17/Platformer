@@ -41,5 +41,5 @@ public class InteracterInstaller : MonoInstaller
         => Container.Bind<ITransferator<ITransferable>>().To<Transferator<ITransferable>>().AsSingle();
 
     private void BindContainer()
-        => Container.Bind<IContainer>().To<Container>().AsSingle();
+        => Container.Bind(typeof(IContainer), typeof(System.IDisposable)).To<Container>().AsSingle();
 }

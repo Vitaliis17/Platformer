@@ -41,6 +41,7 @@ public class PlayerInstaller : MonoInstaller
 
         Container.Bind<Player>().FromComponentInHierarchy().AsSingle();
 
+        Container.Bind<IFallState>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IHavePosition>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IMovable>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IMovableEvents>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();

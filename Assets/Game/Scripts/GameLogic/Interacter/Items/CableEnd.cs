@@ -8,6 +8,9 @@ public class CableEnd : Item, ICableHandle
 
     public ICable Cable => _rope;
 
+    public override ITransferable OnPointerPress()
+        => _rope.TryGrab() ? this : null;
+
     public Vector2 GetAllowedPosition(Vector2 targetPosition)
         => _rope == null ? Position : _rope.GetAllowedPosition(targetPosition);
 

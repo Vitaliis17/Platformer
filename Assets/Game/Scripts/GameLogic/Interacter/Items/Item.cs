@@ -2,7 +2,7 @@ using UnityEngine;
 using Zenject;
 
 [RequireComponent(typeof(Rigidbody2D), typeof(Collider2D))]
-public abstract class Item : MonoBehaviour, ITransferable
+public abstract class Item : MonoBehaviour, ITransferable, IPointerInteractable
 {
     private IRigidbodyData _data;
     private Collider2D _collider;
@@ -11,15 +11,22 @@ public abstract class Item : MonoBehaviour, ITransferable
 
     public Rigidbody2D Rigidbody { get; private set; }
 
+    [Inject]
+    private void Construct(IRigidbodyData data)
+        => _data = data;
+
     public void Awake()
     {
         _collider = GetComponent<Collider2D>();
         Rigidbody = GetComponent<Rigidbody2D>();
     }
 
-    [Inject]
-    private void Construct(IRigidbodyData data)
-        => _data = data;
+    public virtual ITransferable OnPointerPress()
+    {
+        DisablePhysics();
+
+        return this;
+    }
 
     public void DisablePhysics()
     {

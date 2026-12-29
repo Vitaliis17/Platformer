@@ -1,11 +1,10 @@
-using System.Collections.Generic;
 using R3;
 using UnityEngine;
 using Zenject;
 
 [RequireComponent(typeof(Rigidbody2D))]
 [DefaultExecutionOrder(200)]
-public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IVelocitySetter
+public class Player : MonoBehaviour, IFallState, IHavePosition, IMovable, IMovableEvents, IVelocitySetter
 {
     [Inject(Id = IdNames.Horizontal)] private ITransportable _horizontalMover;
     [Inject(Id = IdNames.Vertical)] private ITransportable _verticalMover;
@@ -27,8 +26,6 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
     private readonly Subject<Unit> _isJumped = new();
 
     private Rigidbody2D _rigidbody;
-    private readonly List<ICableHandle> _inventoryHandles = new();
-    private ICableHandle _cachedHandle;
     private ICable _jumpCable;
     private bool _allowGroundJump;
     private bool _wasCarrying;
@@ -113,7 +110,7 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
 
         if (cable != null)
         {
-            Transform inventoryMount = ((InventoryContainer)_inventory).transform;
+            Transform inventoryMount = _inventory.ConnectionPoint;
             Vector2 mount = _rigidbody.position + (Vector2)(inventoryMount.position - transform.position);
             Vector2 gravityDelta = Physics2D.gravity * (_rigidbody.gravityScale * step);
             bool loaded = false;
@@ -157,8 +154,8 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
         return velocity;
     }
 
-    internal bool IsFalling => !_groundChecker.HaveTriggered() && !_ladderMap.HaveTriggered() &&
-        _rigidbody.linearVelocityY < 0f;
+    public bool IsFalling => _groundChecker.HaveTriggered() == false &&
+        _ladderMap.HaveTriggered() == false && _rigidbody.linearVelocityY < 0f;
 
     private Vector2 ConsumeMovement(bool isLadder)
     {
@@ -172,44 +169,15 @@ public class Player : MonoBehaviour, IHavePosition, IMovable, IMovableEvents, IV
 
     private ICable FindCarriedCable()
     {
-        if (_inventory is not InventoryContainer inventory || inventory == null || inventory.IsEmpty())
-        {
-            _cachedHandle = null;
-            return null;
-        }
-
-        ICable cable = GetCarriedCable(_cachedHandle, inventory);
-
-        if (cable != null)
-            return cable;
-
-        _cachedHandle = null;
-        inventory.GetComponentsInChildren(false, _inventoryHandles);
-
-        foreach (ICableHandle handle in _inventoryHandles)
-        {
-            cable = GetCarriedCable(handle, inventory);
-
-            if (cable == null)
-                continue;
-
-            _cachedHandle = handle;
-            break;
-        }
-
-        _inventoryHandles.Clear();
-        return cable;
-    }
-
-    private static ICable GetCarriedCable(ICableHandle handle, InventoryContainer inventory)
-    {
-        if (handle is not Component component || component == null ||
-            !component.gameObject.activeInHierarchy || !component.transform.IsChildOf(inventory.transform))
+        if (_inventory.Peek() is not ICableHandle handle || handle is not Component component ||
+            component == null || component.gameObject.activeInHierarchy == false ||
+            component.transform.IsChildOf(_inventory.ConnectionPoint) == false)
             return null;
 
         ICable cable = handle.Cable;
+
         return cable is { State: CableState.Carried, Tracking: RopeTrackingState.Following, Path: not null }
-            && inventory.IsEqual(cable.End) ? cable : null;
+            && _inventory.IsEqual(cable.End) ? cable : null;
     }
 
     public void MoveHorizontal(float direction)

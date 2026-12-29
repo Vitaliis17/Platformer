@@ -1,10 +1,3 @@
-using UnityEngine;
-
-public interface ICableSource
+public interface ICableSource : IPointerInteractable
 {
-    Vector2 Position { get; }
-    CableState CableState { get; }
-
-    bool TryTake(out ITransferable end);
-    bool TryRecall();
 }

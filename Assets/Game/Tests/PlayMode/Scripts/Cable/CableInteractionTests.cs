@@ -2,7 +2,7 @@ using System;
 using R3;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
+using Zenject;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -106,7 +106,7 @@ public sealed class CableInteractionTests : CableInputFixture
 
         Press(false);
         Press(false);
-        Items.Hit = cable.End;
+        Items.Hit = cable.EndBody;
         Press(true);
         SampleDrag(Vector2.right);
 
@@ -150,6 +150,64 @@ public sealed class CableInteractionTests : CableInputFixture
         Assert.That(Hands.IsEmpty(), Is.True);
     }
 
+    [Test]
+    public void FallingBeyondReachReturnsCableOnce()
+    {
+        InteractionTestCable cable = BeginDrag();
+        MoveEnd(cable, Vector2.right * 6f);
+        Origin.IsFalling = true;
+
+        SampleDrag(Vector2.zero);
+        Press(false);
+
+        Assert.That(Hands.IsEmpty(), Is.True);
+        Assert.That(cable.ReturnCalls, Is.EqualTo(1));
+        Assert.That(Drag.Item, Is.Null);
+    }
+
+    [Test]
+    public void DisposingPresenterDetachesInputAndLeavesSharedHandsUsable()
+    {
+        InteractionTestCable cable = CreateCable();
+        Sources.Hit = new InteractionTestSource(cable);
+        int changes = 0;
+        using IDisposable subscription = Hands.Setted.Subscribe(_ => changes++);
+
+        Presenter.Dispose();
+        Press(true);
+        Hands.Set(cable.End);
+
+        Assert.That(cable.BeginCalls, Is.Zero);
+        Assert.That(changes, Is.EqualTo(1));
+    }
+
+    [Test]
+    public void PointerActionCanRunWithoutTakingAnItem()
+    {
+        PointerAction action = new();
+        Items.Hit = action;
+
+        Press(true);
+        Press(true);
+        Press(false);
+
+        Assert.That(action.Calls, Is.EqualTo(1));
+        Assert.That(Hands.IsEmpty(), Is.True);
+    }
+
+    private sealed class PointerAction : IPointerInteractable
+    {
+        public Vector2 Position => Vector2.zero;
+        public int Calls { get; private set; }
+
+        public ITransferable OnPointerPress()
+        {
+            Calls++;
+
+            return null;
+        }
+    }
+
     [UnityTest]
     public IEnumerator TransferatorAppliesConstraintBeforePhysicsAndIgnoresReturningCable()
     {
@@ -174,19 +232,22 @@ public sealed class CableInteractionTests : CableInputFixture
     }
 }
 
-public abstract class CableInputFixture
+public abstract class CableInputFixture : ITouchReader, IHoldReader
 {
-    private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+    private Subject<bool> _press;
+    private ReactiveProperty<Vector2> _pointer;
+    protected InteractionTestOrigin Origin;
+
     private readonly List<GameObject> _objects = new();
 
     protected Container Hands;
     protected InteractionTestInventory Slot;
-    protected InteractionTestRay<ITransferable> Items;
+    protected InteractionTestRay<IPointerInteractable> Items;
     protected InteractionTestRay<ICableSource> Sources;
     protected InteractionTestRay<ICableSocket> Sockets;
     protected InteractionTestRay<IInventoryContainer> Inventories;
     protected InteractionTestDrag Drag;
-    private RaycastPresenter _presenter;
+    protected RaycastPresenter Presenter;
 
     [SetUp]
     public void SetUp()
@@ -194,29 +255,49 @@ public abstract class CableInputFixture
         Hands = new Container();
         Slot = CreateObject("Inventory").AddComponent<InteractionTestInventory>();
         Drag = new InteractionTestDrag();
-        Items = new InteractionTestRay<ITransferable>();
+        Items = new InteractionTestRay<IPointerInteractable>();
         Sources = new InteractionTestRay<ICableSource>();
         Sockets = new InteractionTestRay<ICableSocket>();
         Inventories = new InteractionTestRay<IInventoryContainer>();
 
-        _presenter = new RaycastPresenter();
-        SetField("_container", Hands);
-        SetField("_inventoryContainer", Slot);
-        SetField("_transferableRaycaster", Items);
-        SetField("_sourceRaycaster", Sources);
-        SetField("_socketRaycaster", Sockets);
-        SetField("_inventoryContainerRaycaster", Inventories);
-        SetField("_transferator", Drag);
-        SetField("_origin", new InteractionTestOrigin());
+        _press = new Subject<bool>();
+        _pointer = new ReactiveProperty<Vector2>(Vector2.zero);
+        Origin = new InteractionTestOrigin();
         Transform border = CreateObject("Zone").transform;
         border.localScale = Vector3.one * 5f;
-        SetField("_zoneChecker", new ZoneChecker(border));
+
+        DiContainer container = new();
+        RaycasterInstaller installer = CreateObject("Raycaster").AddComponent<RaycasterInstaller>();
+        container.Inject(installer);
+        installer.InstallBindings();
+
+        container.Bind<ITouchReader>().FromInstance(this);
+        container.Bind<IHoldReader>().FromInstance(this);
+        container.Bind<IContainer>().FromInstance(Hands);
+        container.Bind<IInventoryContainer>().FromInstance(Slot);
+        container.Rebind<IRaycaster<IPointerInteractable>>().FromInstance(Items);
+        container.Rebind<IRaycaster<ICableSource>>().FromInstance(Sources);
+        container.Rebind<IRaycaster<ICableSocket>>().FromInstance(Sockets);
+        container.Rebind<IRaycaster<IInventoryContainer>>().FromInstance(Inventories);
+        container.Bind<ITransferator<ITransferable>>().FromInstance(Drag);
+        container.Bind<IHavePosition>().FromInstance(Origin);
+        container.Bind<IFallState>().FromInstance(Origin);
+        container.Bind<IZoneChecker>().FromInstance(new ZoneChecker(border));
+
+        Presenter = container.Instantiate<RaycastPresenter>();
+        Presenter.Initialize();
     }
+
+    public Observable<bool> PressChanged => _press;
+    public ReadOnlyReactiveProperty<Vector2> HoldChanged => _pointer;
 
     [TearDown]
     public void TearDown()
     {
-        _presenter.Dispose();
+        Presenter.Dispose();
+        _pointer.Dispose();
+        _press.Dispose();
+        Hands.Dispose();
 
         for (int index = _objects.Count - 1; index >= 0; index--)
         {
@@ -258,13 +339,13 @@ public abstract class CableInputFixture
         => cable.EndBody.Rigidbody.position = position;
 
     protected void Press(bool value)
-        => typeof(RaycastPresenter).GetMethod("OnPressChanged", PrivateInstance).Invoke(_presenter, new object[] { value });
+        => _press.OnNext(value);
 
     protected void SampleDrag(Vector2 pixel)
-        => typeof(RaycastPresenter).GetMethod("TransferHeld", PrivateInstance).Invoke(_presenter, new object[] { pixel });
-
-    private void SetField(string name, object value)
-        => typeof(RaycastPresenter).GetField(name, PrivateInstance).SetValue(_presenter, value);
+    {
+        _pointer.Value = pixel;
+        Presenter.FixedTick();
+    }
 }
 
 public sealed class InteractionTestRay<T> : IRaycaster<T> where T : class
@@ -273,8 +354,9 @@ public sealed class InteractionTestRay<T> : IRaycaster<T> where T : class
     public T Raycast() => Hit;
 }
 
-public sealed class InteractionTestOrigin : IHavePosition
+public sealed class InteractionTestOrigin : IHavePosition, IFallState
 {
+    public bool IsFalling { get; set; }
     public Vector2 Position => Vector2.zero;
 }
 
@@ -310,21 +392,14 @@ public sealed class InteractionTestSource : ICableSource
     }
 
     public Vector2 Position { get; set; }
-    public CableState CableState => _cable.State;
-
-    public bool TryTake(out ITransferable end)
+    public ITransferable OnPointerPress()
     {
-        bool started = _cable.TryBegin(_button);
-        end = started ? _cable.End : null;
+        if (_cable.State == CableState.Inactive)
+            return _cable.TryBegin(_button) ? _cable.End : null;
 
-        return started;
-    }
-
-    public bool TryRecall()
-    {
         _cable.ReturnToSource();
 
-        return true;
+        return null;
     }
 }
 
@@ -332,6 +407,7 @@ public sealed class InteractionTestSocket : ICableSocket
 {
     public InteractionTestSocket(Transform connectionPoint) => ConnectionPoint = connectionPoint;
 
+    public bool Contains(Vector2 point) => false;
     public Transform ConnectionPoint { get; }
     public ICable Occupant { get; private set; }
 
@@ -351,8 +427,16 @@ public sealed class InteractionTestSocket : ICableSocket
     }
 }
 
-public sealed class InteractionTestEnd : MonoBehaviour, ITransferable, ICableHandle
+public sealed class InteractionTestEnd : MonoBehaviour, ITransferable, ICableHandle, IPointerInteractable
 {
+    public ITransferable OnPointerPress()
+    {
+        if (Cable.State != CableState.Carried && Cable.State != CableState.Connected)
+            return null;
+
+        return Cable.TryGrab() ? this : null;
+    }
+
     public ICable Cable { get; set; }
     public Vector2 Position => Rigidbody.position;
     public Rigidbody2D Rigidbody => GetComponent<Rigidbody2D>();

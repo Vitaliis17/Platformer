@@ -1,8 +1,5 @@
-using UnityEngine;
-
-public interface ICableSocket
+public interface ICableSocket : ICableMount
 {
-    Transform ConnectionPoint { get; }
     ICable Occupant { get; }
     bool TryConnect(ICable cable);
     void Disconnect(ICable cable);

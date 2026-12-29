@@ -29,7 +29,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Press(false);
 
         Inventories.Hit = null;
-        Items.Hit = cable.End;
+        Items.Hit = cable.EndBody;
         Press(true);
 
         Assert.That(Slot.GetCalls, Is.EqualTo(1));
@@ -130,6 +130,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Assert.That(item.Rigidbody.bodyType, Is.EqualTo(RigidbodyType2D.Kinematic));
         Assert.That(item.GetComponent<Collider2D>().isTrigger, Is.True);
 
+        Items.Hit = null;
         Press(true);
         Assert.That(Hands.Get(), Is.SameAs(item));
         Assert.That(Slot.GetCalls, Is.EqualTo(1));
@@ -156,6 +157,35 @@ public sealed class CableInventoryTests : CableInputFixture
         Assert.That(Hands.Get(), Is.SameAs(Items.Hit));
         Assert.That(Slot.IsEqual(cable.End), Is.True);
         Assert.That(Slot.GetCalls, Is.Zero);
+    }
+
+    [Test]
+    public void UnreachableSlotKeepsItsItemAndBlocksTheRayBehindIt()
+    {
+        Item stored = CreateItem<Key>();
+        Slot.transform.position = Vector2.right * 6f;
+        Slot.Set(stored);
+        Inventories.Hit = Slot;
+        Items.Hit = CreateItem<Box>();
+
+        Press(true);
+
+        Assert.That(Hands.IsEmpty(), Is.True);
+        Assert.That(Slot.GetCalls, Is.Zero);
+        Assert.That(Slot.IsEqual(stored), Is.True);
+    }
+
+    [Test]
+    public void OccupiedSlotRejectsAnotherItemWithoutChangingItsPhysics()
+    {
+        Item first = CreateItem<Box>();
+        Item second = CreateItem<Key>();
+
+        Assert.That(Slot.TrySet(first), Is.True);
+        Assert.That(Slot.TrySet(second), Is.False);
+        Assert.That(Slot.Peek(), Is.SameAs(first));
+        Assert.That(second.Rigidbody.bodyType, Is.EqualTo(RigidbodyType2D.Dynamic));
+        Assert.That(second.transform.parent, Is.Null);
     }
 
     private T CreateItem<T>() where T : Item

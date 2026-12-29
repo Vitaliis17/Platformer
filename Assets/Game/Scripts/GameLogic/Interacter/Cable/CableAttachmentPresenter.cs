@@ -20,12 +20,7 @@ internal sealed class CableAttachmentPresenter : ICableAttachmentPresenter
 
     public bool TryCarry(ITransferable end, IInventoryContainer inventory, Transform mount)
     {
-        if (inventory == null || inventory.IsEmpty() == false)
-            return false;
-
-        inventory.Set(end);
-
-        if (inventory.IsEqual(end) == false)
+        if (inventory == null || inventory.TrySet(end) == false)
             return false;
 
         _inventory = inventory;

@@ -7,6 +7,8 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
 {
     [SerializeField] private Transform _connectionPoint;
 
+    private readonly MountArea _area = new();
+
     private ICableButton _button;
     private IDisposable _buttonSubscription;
     private readonly Subject<bool> _pressedChanged = new();
@@ -16,6 +18,9 @@ public sealed class CableSocket : MonoBehaviour, ICableSocket
 
     internal bool IsPressed { get; private set; }
     internal Observable<bool> PressedChanged => _pressedChanged;
+
+    public bool Contains(Vector2 point)
+        => _area.Contains(this, point);
 
     public bool TryConnect(ICable cable)
     {

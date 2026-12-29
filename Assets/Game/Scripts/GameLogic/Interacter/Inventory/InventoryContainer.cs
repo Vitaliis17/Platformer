@@ -2,14 +2,26 @@ using UnityEngine;
 
 public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyCheckerExceptItems
 {
-    private ITransferable _current;
+    private readonly MountArea _area = new();
 
+    private ITransferable _current;
     private Transform _lastParent;
 
+    public Transform ConnectionPoint => transform;
+
+    public ITransferable Peek()
+        => _current;
+
+    public bool Contains(Vector2 point)
+        => _area.Contains(this, point);
+
     public void Set(ITransferable interactable)
+        => TrySet(interactable);
+
+    public bool TrySet(ITransferable interactable)
     {
-        if (_current != null)
-            return;
+        if (IsEmpty() == false)
+            return false;
 
         _current = interactable;
 
@@ -18,6 +30,8 @@ public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyChec
         _current.Rigidbody.bodyType = RigidbodyType2D.Kinematic;
         _current.Rigidbody.transform.SetParent(transform);
         _current.Rigidbody.transform.position = transform.position;
+
+        return true;
     }
 
     public ITransferable Get()
@@ -48,10 +62,5 @@ public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyChec
     }
 
     public bool IsEqual(ITransferable transferable)
-    {
-        if(IsEmpty())
-            return false;
-
-        return transferable == _current;
-    }
+        => _current != null && transferable == _current;
 }

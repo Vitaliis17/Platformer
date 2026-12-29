@@ -39,6 +39,31 @@ public sealed class CableLifecycleTests
     }
 
     [Test]
+    public void PointerPressGivesGrabsAndRecallsTheSameEnd()
+    {
+        GameObject source = CreateObject("pickup", Vector3.zero);
+        source.AddComponent<BoxCollider2D>();
+        InteractiveButton button = source.AddComponent<InteractiveButton>();
+        RopePickup pickup = source.AddComponent<RopePickup>();
+        SetField(pickup, "_rope", _rope);
+        SetField(pickup, "_button", button);
+
+        Inventory inventory = new();
+        Transform mount = CreateObject("slot", Vector3.right).transform;
+
+        Assert.That(pickup.OnPointerPress(), Is.SameAs(_end));
+        Assert.That(_rope.Button, Is.SameAs(button));
+        Assert.That(_rope.TryCarry(inventory, mount), Is.True);
+        Assert.That(_end.OnPointerPress(), Is.SameAs(_end));
+        Assert.That(inventory.GetCalls, Is.EqualTo(1));
+        Assert.That(_rope.TryCarry(inventory, mount), Is.True);
+
+        Assert.That(pickup.OnPointerPress(), Is.Null);
+        Assert.That(inventory.IsEmpty(), Is.True);
+        Assert.That(_rope.State, Is.EqualTo(CableState.Returning));
+    }
+
+    [Test]
     public void InactiveEndIsBoundAndPreparedBeforeFirstActivation()
     {
         Assert.That(_factory.Paths.Count, Is.EqualTo(1));
@@ -492,8 +517,8 @@ public sealed class CableLifecycleTests
         return gameObject;
     }
 
-    private static void SetField(Rope rope, string name, object value) =>
-        typeof(Rope).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(rope, value);
+    private static void SetField(Component target, string name, object value)
+        => target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
 
     private static void Invoke(Rope rope, string name, params object[] args) =>
         typeof(Rope).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(rope, args);
@@ -517,6 +542,20 @@ public sealed class CableLifecycleTests
         private ITransferable _item;
         public int SetCalls { get; private set; }
         public int GetCalls { get; private set; }
+
+        public Transform ConnectionPoint => null;
+        public bool Contains(Vector2 point) => false;
+        public ITransferable Peek() => _item;
+
+        public bool TrySet(ITransferable item)
+        {
+            if (IsEmpty() == false)
+                return false;
+
+            Set(item);
+
+            return true;
+        }
 
         public bool IsEmpty() => _item == null;
         public bool IsEqual(ITransferable item) => ReferenceEquals(_item, item);
@@ -547,6 +586,7 @@ public sealed class CableLifecycleTests
             _accept = accept;
         }
 
+        public bool Contains(Vector2 point) => false;
         public Transform ConnectionPoint { get; }
         public ICable Occupant { get; private set; }
         public ICableButton ButtonAtConnection { get; private set; }
