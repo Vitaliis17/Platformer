@@ -194,6 +194,7 @@ public sealed class CableIndicatorTests
     {
         public Vector2 Position { get; set; } = new(4f, 5f);
         public Rigidbody2D Rigidbody => null;
+        public ITransferable OnPointerPress() => throw new System.NotSupportedException();
         public void DisablePhysics() => throw new System.NotSupportedException();
         public void EnablePhysics() => throw new System.NotSupportedException();
         public void TurnOnTrigger() => throw new System.NotSupportedException();

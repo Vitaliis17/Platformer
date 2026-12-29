@@ -188,6 +188,42 @@ public sealed class CableInventoryTests : CableInputFixture
         Assert.That(second.transform.parent, Is.Null);
     }
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ForeignCableCannotBeTakenThroughSlotOrDirectly(bool throughSlot)
+    {
+        InteractionTestInventory other = CreateObject("Other slot").AddComponent<InteractionTestInventory>();
+        InteractionTestCable cable = CreateCable();
+        cable.TryBegin(null);
+        Assert.That(cable.TryCarry(other, other.transform), Is.True);
+        Items.Hit = cable.End;
+
+        if (throughSlot)
+            Inventories.Hit = other;
+
+        Press(true);
+
+        Assert.That(cable.GrabCalls, Is.Zero);
+        Assert.That(other.Peek(), Is.SameAs(cable.End));
+        Assert.That(Hands.IsEmpty(), Is.True);
+    }
+
+    [Test]
+    public void DirectItemHitExtractsFromOwnSlotOnce()
+    {
+        Item item = CreateItem<Box>();
+        Slot.Set(item);
+        item.TurnOnTrigger();
+        Items.Hit = item;
+
+        Press(true);
+
+        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.IsEmpty(), Is.True);
+        Assert.That(Hands.Get(), Is.SameAs(item));
+        Assert.That(item.GetComponent<Collider2D>().isTrigger, Is.False);
+    }
+
     private T CreateItem<T>() where T : Item
     {
         GameObject itemObject = CreateObject(typeof(T).Name);

@@ -302,6 +302,9 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
     public ICable Cable => this;
     public ICablePath Path => this;
     public ITransferable End => this;
+
+    public ITransferable OnPointerPress()
+        => TryGrab() ? this : null;
     public Rigidbody2D Rigidbody { get; private set; }
     public Vector2 Position => transform.position;
     public Vector2 Tip { get; private set; }

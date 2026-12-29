@@ -15,9 +15,9 @@ public class RaycasterInstaller : MonoInstaller
 
         Container.Bind<InteractionTargetSelector>().AsSingle();
 
-        // Resolve specialised behaviours before the default item behaviour.
-        Container.Bind<IHoldBehaviour>().To<CableHoldBehaviour>().AsSingle();
+        Container.Bind<PointerInteraction>().AsSingle();
         Container.Bind<IHoldBehaviour>().To<ItemHoldBehaviour>().AsSingle();
+        Container.Bind<ISpecialHoldBehaviour>().To<CableHoldBehaviour>().AsSingle();
 
         Container.Bind<IRaycaster<IPointerInteractable>>().To<Raycaster<IPointerInteractable>>()
             .AsSingle().WithArguments(_interactableLayer);

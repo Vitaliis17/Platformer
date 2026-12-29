@@ -1,3 +1,3 @@
-public interface ITransferable : IHavePosition, IHaveRigidbody, ITriggerSwitcher
+public interface ITransferable : IPointerInteractable, IHaveRigidbody, ITriggerSwitcher
 {
 }

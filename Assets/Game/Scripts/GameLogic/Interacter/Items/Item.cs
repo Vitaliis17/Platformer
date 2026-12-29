@@ -2,7 +2,7 @@ using UnityEngine;
 using Zenject;
 
 [RequireComponent(typeof(Rigidbody2D), typeof(Collider2D))]
-public abstract class Item : MonoBehaviour, ITransferable, IPointerInteractable
+public abstract class Item : MonoBehaviour, ITransferable
 {
     private IRigidbodyData _data;
     private Collider2D _collider;

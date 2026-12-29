@@ -11,8 +11,9 @@ public sealed class RaycastPresenter : IInitializable, IFixedTickable, IDisposab
     [Inject] private IZoneChecker _zone;
     [Inject] private IHavePosition _player;
 
-    [Inject] private InteractionTargetSelector _targets;
-    [Inject] private List<IHoldBehaviour> _behaviours;
+    [Inject] private PointerInteraction _interaction;
+    [Inject] private IHoldBehaviour _defaultHold;
+    [Inject] private List<ISpecialHoldBehaviour> _specialHolds;
     [Inject] private ITransferator<ITransferable> _transferator;
     [Inject] private IContainer _hands;
 
@@ -61,28 +62,26 @@ public sealed class RaycastPresenter : IInitializable, IFixedTickable, IDisposab
 
     private void TakeItem()
     {
-        IPointerInteractable target = _targets.Select(out IInventoryContainer storage);
-
-        if (target == null || _zone.IsInside(_player.Position, target.Position) == false)
-            return;
-
-        ITransferable item = target.OnPointerPress();
+        ITransferable item = _interaction.Press();
 
         if (item == null)
             return;
 
-        foreach (IHoldBehaviour behaviour in _behaviours)
+        _holding = SelectHold(item);
+        _hands.Set(item);
+    }
+
+    private IHoldBehaviour SelectHold(ITransferable item)
+    {
+        foreach (ISpecialHoldBehaviour behaviour in _specialHolds)
         {
-            if (behaviour.TryBegin(item, storage) == false)
+            if (behaviour.CanHandle(item))
             {
-                continue;
+                return behaviour;
             }
-
-            _holding = behaviour;
-            _hands.Set(item);
-
-            return;
         }
+
+        return _defaultHold;
     }
 
     private void ReleaseItem()

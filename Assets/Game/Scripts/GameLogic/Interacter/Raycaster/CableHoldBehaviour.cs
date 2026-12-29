@@ -1,7 +1,7 @@
 using UnityEngine;
 using Zenject;
 
-public sealed class CableHoldBehaviour : IHoldBehaviour
+public sealed class CableHoldBehaviour : ISpecialHoldBehaviour
 {
     [Inject] private IRaycaster<ICableSocket> _sockets;
     [Inject] private IRaycaster<IInventoryContainer> _inventories;
@@ -11,7 +11,7 @@ public sealed class CableHoldBehaviour : IHoldBehaviour
     [Inject] private IHavePosition _player;
     [Inject] private IZoneChecker _zone;
 
-    public bool TryBegin(ITransferable item, IInventoryContainer storage)
+    public bool CanHandle(ITransferable item)
         => item is ICableHandle;
 
     public bool TryContinue(ITransferable item)

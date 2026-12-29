@@ -49,6 +49,23 @@ public sealed class CableInteractionTests : CableInputFixture
     }
 
     [Test]
+    public void DistantSocketBlocksDirectHitOnItsNearbyEnd()
+    {
+        InteractionTestCable cable = BeginDrag();
+        InteractionTestSocket socket = new(CreateObject("Socket").transform);
+        Sockets.Hit = socket;
+        Press(false);
+
+        socket.ConnectionPoint.position = Vector2.right * 6f;
+        Items.Hit = cable.End;
+        Press(true);
+
+        Assert.That(socket.Occupant, Is.SameAs(cable));
+        Assert.That(cable.GrabCalls, Is.Zero);
+        Assert.That(Hands.IsEmpty(), Is.True);
+    }
+
+    [Test]
     public void OnlyAReachedSocketTakesPriorityOverInventory()
     {
         InteractionTestCable cable = BeginDrag();
@@ -427,7 +444,7 @@ public sealed class InteractionTestSocket : ICableSocket
     }
 }
 
-public sealed class InteractionTestEnd : MonoBehaviour, ITransferable, ICableHandle, IPointerInteractable
+public sealed class InteractionTestEnd : MonoBehaviour, ITransferable, ICableHandle
 {
     public ITransferable OnPointerPress()
     {
