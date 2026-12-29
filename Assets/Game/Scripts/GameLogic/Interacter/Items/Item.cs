@@ -42,4 +42,7 @@ public abstract class Item : MonoBehaviour, ITransferable
 
     public void TurnOffTrigger()
         => _collider.isTrigger = false;
+
+    protected Collider2D GetItemCollider()
+        => _collider;
 }

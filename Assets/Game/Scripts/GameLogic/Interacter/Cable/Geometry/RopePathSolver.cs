@@ -5,87 +5,67 @@ using static RopeGeometry;
 
 internal sealed class RopePathSolver : ICablePath
 {
-    private const double StopClearance = 0.000005;
-    private const double StepSize = 0.5;
-    private const int MaxSteps = 64;
-    private const int MaxContactEvents = 256;
-    private const int LimitIterations = 24;
-
     private readonly float _maxLength;
     private readonly RopeCollisionDetector _collision;
     private readonly List<Vector2> _points = new();
-    private List<RopeContact> _live = new();
-    private List<RopeContact> _working = new();
-    private List<RopeContact> _trial = new();
-    private List<RopeContact> _atLimit = new();
+
+    private List<RopeContact> _committedContacts = new();
+    private List<RopeContact> _movementContacts = new();
+    private List<RopeContact> _candidateContacts = new();
+    private List<RopeContact> _lengthLimitContacts = new();
+
     private Vector2 _origin;
+
+    public Vector2 Tip { get; private set; }
+    public float Length { get; private set; }
+
+    public IReadOnlyList<Vector2> Points { get; }
+
+    public Vector2 LastPivot => GetLastPivot(_committedContacts);
+    public float RemainingLength => Mathf.Max(0f, _maxLength - Length);
+    public float FreeRadius => (float)Math.Max(0, _maxLength - GetLengthToLastPivot(_committedContacts));
 
     public RopePathSolver(float maxLength, RopeCollisionDetector collision)
     {
         _maxLength = NonNegative(maxLength);
         _collision = collision;
+
         Points = _points.AsReadOnly();
         _points.Add(Vector2.zero);
     }
 
-    public IReadOnlyList<Vector2> Points { get; }
-    public Vector2 Tip { get; private set; }
-    public Vector2 LastPivot => Pivot(_live);
-    public float Length { get; private set; }
-    public float RemainingLength => Mathf.Max(0f, _maxLength - Length);
-    public float FreeRadius => (float)Math.Max(0, _maxLength - Prefix(_live));
-
     public void Reset(Vector2 origin)
     {
-        _origin = IsFinite(origin) ? origin : Vector2.zero;
+        _origin = origin;
         _collision.Capture(_origin, _maxLength);
-        _live.Clear();
-        Publish(_origin);
+
+        _committedContacts.Clear();
+        UpdatePath(_origin);
     }
 
     public CableMove Evaluate(Vector2 target, bool commit)
     {
-        if (!IsFinite(target) || target.Equals(Tip))
+        if (IsFinite(target) == false || target.Equals(Tip))
             return new CableMove(Tip, false, false);
 
-        _working.Clear();
-        _working.AddRange(_live);
-        Vector2 position = Tip;
-        Stop stop = Advance(ref position, target);
+        _movementContacts.Clear();
+        _movementContacts.AddRange(_committedContacts);
 
-        if (stop == Stop.Length)
-            TryTangentialMotion(ref position, target);
+        Vector2 position = Tip;
+        MovementStopReason stopReason = AdvanceTowardsTarget(ref position, target);
+
+        if (stopReason == MovementStopReason.Length)
+            ApplyTangentialMotion(ref position, target);
 
         if (commit)
         {
-            (_live, _working) = (_working, _live);
-            Publish(position);
+            (_committedContacts, _movementContacts) = (_movementContacts, _committedContacts);
+            UpdatePath(position);
         }
 
-        return new CableMove(position, stop == Stop.Obstacle, stop == Stop.Length);
-    }
-
-    private void TryTangentialMotion(ref Vector2 position, Vector2 target)
-    {
-        Vector2 pivot = Pivot(_working);
-        double available = Math.Max(0, _maxLength - Prefix(_working));
-        double distance = Distance(pivot, target);
-
-        if (available <= PositionTolerance || distance <= available)
-            return;
-
-        Vector2 projected = Interpolate(pivot, target, (available - PositionTolerance) / distance);
-        // The caller moves directly from Tip to the returned position. Replay that chord
-        // from the live history before accepting the projection.
-        (_atLimit, _working) = (_working, _atLimit);
-        _working.Clear();
-        _working.AddRange(_live);
-        Vector2 tangentPosition = Tip;
-
-        if (Advance(ref tangentPosition, projected) == Stop.None)
-            position = tangentPosition;
-        else
-            (_atLimit, _working) = (_working, _atLimit);
+        return new CableMove(position,
+            stopReason == MovementStopReason.Obstacle,
+            stopReason == MovementStopReason.Length);
     }
 
     public void Retract(float distance)
@@ -94,206 +74,275 @@ internal sealed class RopePathSolver : ICablePath
             return;
 
         Vector2 position = Tip;
-        double remaining = distance;
+        double remainingDistance = distance;
 
-        while (_live.Count != 0)
+        while (_committedContacts.Count != 0)
         {
-            Vector2 bend = Pivot(_live);
-            double segment = Distance(position, bend);
+            Vector2 bendPoint = GetLastPivot(_committedContacts);
+            double segmentLength = Distance(position, bendPoint);
 
-            if (remaining < segment)
+            if (remainingDistance < segmentLength)
             {
-                Publish(Interpolate(position, bend, remaining / segment));
+                UpdatePath(Interpolate(position, bendPoint, remainingDistance / segmentLength));
+
                 return;
             }
 
-            remaining -= segment;
-            position = bend;
-            _live.RemoveAt(_live.Count - 1);
+            remainingDistance -= segmentLength;
+            position = bendPoint;
+            _committedContacts.RemoveAt(_committedContacts.Count - 1);
         }
 
-        double last = Distance(position, _origin);
-        Publish(remaining < last ? Interpolate(position, _origin, remaining / last) : _origin);
+        double distanceToOrigin = Distance(position, _origin);
+
+        UpdatePath(remainingDistance < distanceToOrigin
+            ? Interpolate(position, _origin, remainingDistance / distanceToOrigin)
+            : _origin);
     }
 
-    private Stop Advance(ref Vector2 position, Vector2 target)
+    private void UpdatePath(Vector2 position)
     {
+        Tip = position;
+        Length = (float)(GetLengthToLastPivot(_committedContacts) + Distance(LastPivot, Tip));
+
+        _points.Clear();
+        _points.Add(_origin);
+
+        foreach (RopeContact contact in _committedContacts)
+            _points.Add(contact.Point);
+
+        if (LastPivot.Equals(Tip) == false)
+            _points.Add(Tip);
+    }
+
+    private MovementStopReason AdvanceTowardsTarget(ref Vector2 position, Vector2 target)
+    {
+        const double StopClearance = 0.000005;
+        const double StepSize = 0.5;
+        const int MaxSteps = 64;
+        const double DiameterMultiplier = 2.0;
+        const int HitToleranceMultiplier = 2;
+
         Vector2 start = position;
         double distance = Distance(start, target);
 
         if (distance == 0)
-            return Stop.None;
+            return MovementStopReason.None;
 
         // Both endpoints of any feasible motion are within MaxLength of the origin.
         // Cap the sweep along extreme inputs so bisection keeps world-space precision.
-        double horizon = 2.0 * _maxLength + StepSize;
+        double sweepLimit = DiameterMultiplier * _maxLength + StepSize;
 
-        if (distance > horizon)
+        if (distance > sweepLimit)
         {
-            target = Interpolate(start, target, horizon / distance);
+            target = Interpolate(start, target, sweepLimit / distance);
             distance = Distance(start, target);
         }
 
-        double hit = _collision.FirstBlock(start, target);
-        bool blocked = hit <= 1;
-        double fraction = blocked ? Math.Max(0, hit - StopClearance / distance) : 1;
-        int steps = _collision.HasObstacles
-            ? (int)Math.Min(MaxSteps, Math.Ceiling(distance * fraction / StepSize))
+        double hitTime = _collision.FirstBlock(start, target);
+        bool isBlocked = hitTime <= 1;
+        double movementFraction = isBlocked ? Math.Max(0, hitTime - StopClearance / distance) : 1;
+
+        int stepCount = _collision.HasObstacles
+            ? (int)Math.Min(MaxSteps, Math.Ceiling(distance * movementFraction / StepSize))
             : 1;
 
-        for (int step = 1; step <= steps; step++)
+        for (int i = 1; i <= stepCount; i++)
         {
-            Vector2 next = Interpolate(start, target, fraction * step / steps);
-            Stop stop = TryStep(ref position, next);
+            Vector2 next = Interpolate(start, target, movementFraction * i / stepCount);
+            MovementStopReason stopReason = AdvanceStep(ref position, next);
 
-            if (stop == Stop.None)
+            if (stopReason == MovementStopReason.None)
                 continue;
 
-            if (blocked && Distance(position, Interpolate(start, target, hit)) <= 2 * StopClearance)
-                return Stop.Obstacle;
+            if (isBlocked && Distance(position, Interpolate(start, target, hitTime)) <=
+                HitToleranceMultiplier * StopClearance)
+                return MovementStopReason.Obstacle;
 
-            return stop;
+            return stopReason;
         }
 
-        return blocked ? Stop.Obstacle : Stop.None;
+        return isBlocked ? MovementStopReason.Obstacle : MovementStopReason.None;
     }
 
-    private Stop TryStep(ref Vector2 position, Vector2 target)
+    private void ApplyTangentialMotion(ref Vector2 position, Vector2 target)
     {
-        Stop result = TraceCandidate(position, target);
+        Vector2 pivot = GetLastPivot(_movementContacts);
+        double availableLength = Math.Max(0, _maxLength - GetLengthToLastPivot(_movementContacts));
+        double distance = Distance(pivot, target);
 
-        if (result == Stop.None)
+        if (availableLength <= PositionTolerance || distance <= availableLength)
+            return;
+
+        Vector2 projectedTarget = Interpolate(pivot, target, (availableLength - PositionTolerance) / distance);
+
+        // Check the direct move to the projection against the original contact history.
+        (_lengthLimitContacts, _movementContacts) = (_movementContacts, _lengthLimitContacts);
+        _movementContacts.Clear();
+        _movementContacts.AddRange(_committedContacts);
+
+        Vector2 tangentialPosition = Tip;
+
+        if (AdvanceTowardsTarget(ref tangentialPosition, projectedTarget) == MovementStopReason.None)
+            position = tangentialPosition;
+        else
+            (_lengthLimitContacts, _movementContacts) = (_movementContacts, _lengthLimitContacts);
+    }
+
+    private MovementStopReason AdvanceStep(ref Vector2 position, Vector2 target)
+    {
+        const int LimitIterations = 24;
+        const double MidpointFactor = 0.5;
+
+        MovementStopReason stopReason = EvaluateCandidatePath(position, target);
+
+        if (stopReason == MovementStopReason.None)
         {
-            Accept(ref position, target);
-            return Stop.None;
+            AcceptCandidate(ref position, target);
+
+            return MovementStopReason.None;
         }
 
-        // Failure is transactional. Search the prefix of the same swept step for a safe endpoint.
-        double low = 0;
-        double high = 1;
+        // Find the furthest reachable point without changing the accepted contacts.
+        double reachableFraction = 0;
+        double blockedFraction = 1;
+
         double distance = Distance(position, target);
 
-        for (int i = 0; i < LimitIterations && (high - low) * distance > PositionTolerance; i++)
+        for (int i = 0; i < LimitIterations &&
+             (blockedFraction - reachableFraction) * distance > PositionTolerance; i++)
         {
-            double mid = (low + high) * 0.5;
-            Stop trial = TraceCandidate(position, Interpolate(position, target, mid));
+            double middleFraction = (reachableFraction + blockedFraction) * MidpointFactor;
+            Vector2 candidatePosition = Interpolate(position, target, middleFraction);
+            MovementStopReason candidateStop = EvaluateCandidatePath(position, candidatePosition);
 
-            if (trial == Stop.None)
-                low = mid;
-            else
+            if (candidateStop == MovementStopReason.None)
             {
-                high = mid;
-                result = trial;
+                reachableFraction = middleFraction;
+
+                continue;
+            }
+
+            blockedFraction = middleFraction;
+            stopReason = candidateStop;
+        }
+
+        if (reachableFraction > 0)
+        {
+            Vector2 safePosition = Interpolate(position, target, reachableFraction);
+
+            if (EvaluateCandidatePath(position, safePosition) == MovementStopReason.None)
+            {
+                AcceptCandidate(ref position, safePosition);
             }
         }
 
-        if (low > 0)
-        {
-            Vector2 safe = Interpolate(position, target, low);
-
-            if (TraceCandidate(position, safe) == Stop.None)
-                Accept(ref position, safe);
-        }
-
-        return result;
+        return stopReason;
     }
 
-    private Stop TraceCandidate(Vector2 from, Vector2 to)
+    private MovementStopReason EvaluateCandidatePath(Vector2 startPosition, Vector2 targetPosition)
     {
-        _trial.Clear();
-        _trial.AddRange(_working);
+        const int MaxContactEvents = 256;
 
-        if (from.Equals(to))
-            return Stop.None;
+        _candidateContacts.Clear();
+        _candidateContacts.AddRange(_movementContacts);
+
+        if (startPosition.Equals(targetPosition))
+            return MovementStopReason.None;
 
         for (int i = 0; i < MaxContactEvents; i++)
         {
-            Vector2 pivot = Pivot(_trial);
-            double unwrap = FindUnwrap(pivot, from, to);
-            bool wraps = _collision.FindWrap(pivot, from, to, out Vector2 bend, out double wrap, out int side);
+            Vector2 pivot = GetLastPivot(_candidateContacts);
+            double unwrapTime = GetUnwrapTime(pivot, startPosition, targetPosition);
+            bool hasWrap = _collision.TryFindWrap(pivot, startPosition, targetPosition,
+                out Vector2 bendPoint, out double wrapTime, out int wrapSide);
 
-            if (unwrap <= 1 && unwrap <= wrap)
+            if (unwrapTime <= 1 && unwrapTime <= wrapTime)
             {
-                Vector2 eventTip = Interpolate(from, to, unwrap);
-                Vector2 previous = _trial.Count > 1 ? _trial[^2].Point : _origin;
+                Vector2 tipAtUnwrap = Interpolate(startPosition, targetPosition, unwrapTime);
+                Vector2 previousPivot = GetPreviousPivot();
 
-                if (HasBlock(previous, eventTip))
-                    return Stop.Unresolved;
+                if (HasBlock(previousPivot, tipAtUnwrap))
+                {
+                    return MovementStopReason.Unresolved;
+                }
 
-                _trial.RemoveAt(_trial.Count - 1);
-                from = eventTip;
+                _candidateContacts.RemoveAt(_candidateContacts.Count - 1);
+                startPosition = tipAtUnwrap;
+
                 continue;
             }
 
-            if (!wraps)
+            if (hasWrap == false)
             {
-                if (HasBlock(pivot, to))
-                    return Stop.Unresolved;
+                if (HasBlock(pivot, targetPosition))
+                {
+                    return MovementStopReason.Unresolved;
+                }
 
-                return Prefix(_trial) + Distance(pivot, to) <= _maxLength ? Stop.None : Stop.Length;
+                return GetLengthToLastPivot(_candidateContacts) + Distance(pivot, targetPosition) <= _maxLength
+                    ? MovementStopReason.None
+                    : MovementStopReason.Length;
             }
 
-            Vector2 wrapTip = Interpolate(from, to, wrap);
+            Vector2 tipAtWrap = Interpolate(startPosition, targetPosition, wrapTime);
 
-            if (HasBlock(pivot, bend) || HasBlock(bend, wrapTip))
-                return Stop.Unresolved;
+            if (HasBlock(pivot, bendPoint) || HasBlock(bendPoint, tipAtWrap))
+                return MovementStopReason.Unresolved;
 
-            _trial.Add(new RopeContact(bend, side, Prefix(_trial) + Distance(pivot, bend)));
-            from = wrapTip;
+            _candidateContacts.Add(new RopeContact(bendPoint, wrapSide,
+                GetLengthToLastPivot(_candidateContacts) + Distance(pivot, bendPoint)));
+            startPosition = tipAtWrap;
         }
 
-        return Stop.Unresolved;
+        return MovementStopReason.Unresolved;
     }
 
-    private double FindUnwrap(Vector2 pivot, Vector2 from, Vector2 to)
+    private double GetUnwrapTime(Vector2 pivot, Vector2 startPosition, Vector2 targetPosition)
     {
-        if (_trial.Count == 0)
+        if (_candidateContacts.Count == 0)
             return double.PositiveInfinity;
 
-        RopeContact contact = _trial[^1];
-        Vector2 previous = _trial.Count > 1 ? _trial[^2].Point : _origin;
-        Vector2 incoming = pivot - previous;
-        double start = contact.Side * Cross(incoming, from - pivot);
-        double end = contact.Side * Cross(incoming, to - pivot);
-        double epsilon = PositionTolerance * Distance(pivot, previous);
+        RopeContact contact = _candidateContacts[^1];
+        Vector2 previousPivot = GetPreviousPivot();
+        Vector2 incomingSegment = pivot - previousPivot;
 
-        if (end >= -epsilon)
+        double startCross = contact.Side * Cross(incomingSegment, startPosition - pivot);
+        double endCross = contact.Side * Cross(incomingSegment, targetPosition - pivot);
+        double crossTolerance = PositionTolerance * Distance(pivot, previousPivot);
+
+        if (endCross >= -crossTolerance)
             return double.PositiveInfinity;
 
-        double time = start <= 0 ? 0 : start / (start - end);
-        Vector2 eventTip = Interpolate(from, to, time);
-        return Dot(incoming, eventTip - pivot) >= -epsilon ? time : double.PositiveInfinity;
+        double unwrapTime = startCross <= 0 ? 0 : startCross / (startCross - endCross);
+        Vector2 tipAtUnwrap = Interpolate(startPosition, targetPosition, unwrapTime);
+
+        return Dot(incomingSegment, tipAtUnwrap - pivot) >= -crossTolerance
+            ? unwrapTime
+            : double.PositiveInfinity;
     }
+
+    private Vector2 GetPreviousPivot()
+        => _candidateContacts.Count > 1 ? _candidateContacts[^2].Point : _origin;
 
     private bool HasBlock(Vector2 start, Vector2 end)
         => _collision.FirstBlock(start, end) <= 1;
 
-    private void Accept(ref Vector2 position, Vector2 target)
+    private void AcceptCandidate(ref Vector2 position, Vector2 target)
     {
-        (_working, _trial) = (_trial, _working);
+        (_movementContacts, _candidateContacts) = (_candidateContacts, _movementContacts);
         position = target;
     }
 
-    private Vector2 Pivot(List<RopeContact> contacts) => contacts.Count == 0 ? _origin : contacts[^1].Point;
-    private static double Prefix(List<RopeContact> contacts) => contacts.Count == 0 ? 0 : contacts[^1].PrefixLength;
+    private Vector2 GetLastPivot(List<RopeContact> contacts)
+        => contacts.Count == 0 ? _origin : contacts[^1].Point;
 
-    private void Publish(Vector2 position)
+    private double GetLengthToLastPivot(List<RopeContact> contacts)
+        => contacts.Count == 0 ? 0 : contacts[^1].PrefixLength;
+
+    private enum MovementStopReason
     {
-        Tip = position;
-        Length = (float)(Prefix(_live) + Distance(LastPivot, Tip));
-        _points.Clear();
-        _points.Add(_origin);
-
-        foreach (RopeContact contact in _live)
-            _points.Add(contact.Point);
-
-        if (!LastPivot.Equals(Tip))
-            _points.Add(Tip);
-    }
-
-    private enum Stop
-    {
-        None,
+        None = 0,
         Obstacle,
         Length,
         Unresolved

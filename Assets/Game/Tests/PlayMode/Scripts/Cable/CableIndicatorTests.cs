@@ -30,7 +30,7 @@ public sealed class CableIndicatorTests
     {
         CableIndicator indicator = CreateIndicator();
         CableData cable = new CableData { RemainingLength = length, MaxLength = max };
-        indicator.Refresh(cable);
+        indicator.Refresh(new CableViewData(cable));
 
         Transform canvas = indicator.transform.GetChild(0);
         Assert.That(canvas.gameObject.activeSelf, Is.True);
@@ -50,8 +50,8 @@ public sealed class CableIndicatorTests
         CableIndicator first = CreateIndicator();
         CableIndicator second = CreateIndicator();
         CableData cable = new CableData { Tracking = RopeTrackingState.Blocked };
-        first.Refresh(cable);
-        second.Refresh(new CableData { State = CableState.Carried, RemainingLength = 6f });
+        first.Refresh(new CableViewData(cable));
+        second.Refresh(new CableViewData(new CableData { State = CableState.Carried, RemainingLength = 6f }));
 
         Transform canvas = first.transform.GetChild(0);
         Transform otherCanvas = second.transform.GetChild(0);
@@ -73,18 +73,18 @@ public sealed class CableIndicatorTests
         Assert.That(opacityChanged, Is.True);
 
         cable.State = CableState.Connected;
-        first.Refresh(cable);
+        first.Refresh(new CableViewData(cable));
         Assert.That(canvas.gameObject.activeSelf, Is.False);
         Assert.That(otherCanvas.gameObject.activeSelf, Is.True);
         Assert.That(ImageProperty(otherCanvas, "Fill", "m_FillAmount").floatValue,
             Is.EqualTo(0.2f).Within(0.0001f));
 
         cable.State = CableState.Held;
-        first.Refresh(cable);
+        first.Refresh(new CableViewData(cable));
         Assert.That(first.transform.childCount, Is.EqualTo(1));
         Assert.That(first.transform.GetChild(0), Is.SameAs(canvas));
         first.enabled = false;
-        first.Refresh(cable);
+        first.Refresh(new CableViewData(cable));
         Assert.That(canvas.gameObject.activeSelf, Is.False);
         second.Hide();
         Assert.That(otherCanvas.gameObject.activeSelf, Is.False);
@@ -95,8 +95,16 @@ public sealed class CableIndicatorTests
     {
         GameObject instance = new GameObject("Rope visual test");
         _objects.Add(instance);
+        instance.SetActive(false);
+
         RopeRenderer view = instance.AddComponent<RopeRenderer>();
         LineRenderer line = instance.GetComponent<LineRenderer>();
+
+        using SerializedObject settings = new SerializedObject(view);
+        settings.FindProperty("_line").objectReferenceValue = line;
+        settings.ApplyModifiedPropertiesWithoutUndo();
+        instance.SetActive(true);
+
         CableData cable = new CableData
         {
             Tracking = RopeTrackingState.Blocked,
@@ -107,7 +115,7 @@ public sealed class CableIndicatorTests
         for (int pass = 0; pass < 2; pass++)
         {
             cable.Anchor.Position += Vector2.one;
-            view.Refresh(cable);
+            view.Refresh(new CableViewData(cable));
             Assert.That(line.enabled, Is.True);
             Assert.That(line.widthMultiplier, Is.EqualTo(2f * cable.Radius));
             Assert.That(line.positionCount, Is.EqualTo(cable.Points.Count));
@@ -122,7 +130,7 @@ public sealed class CableIndicatorTests
 
         cable.Length = 0f;
         cable.Points = new[] { Vector2.zero };
-        view.Refresh(cable);
+        view.Refresh(new CableViewData(cable));
         Assert.That(line.enabled, Is.False);
         Assert.That(line.positionCount, Is.Zero);
     }
@@ -131,12 +139,21 @@ public sealed class CableIndicatorTests
     {
         GameObject instance = new GameObject("Indicator test");
         _objects.Add(instance);
+        instance.SetActive(false);
         CableIndicator indicator = instance.AddComponent<CableIndicator>();
         GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabPath);
         Assert.That(prefab, Is.Not.Null);
         using SerializedObject settings = new SerializedObject(indicator);
-        settings.FindProperty("_visualPrefab").objectReferenceValue = prefab.GetComponent<Canvas>();
+        GameObject visual = Object.Instantiate(prefab, instance.transform);
+        settings.FindProperty("_visual").objectReferenceValue = visual.GetComponent<Canvas>();
+        settings.FindProperty("_track").objectReferenceValue = visual.transform.Find("Track").GetComponent("Image");
+        settings.FindProperty("_fill").objectReferenceValue = visual.transform.Find("Fill").GetComponent("Image");
+        settings.FindProperty("_reconnect").objectReferenceValue = visual.transform.Find("Reconnect").GetComponent("Image");
         settings.ApplyModifiedPropertiesWithoutUndo();
+        instance.SetActive(true);
+        Assert.That(instance.transform.childCount, Is.EqualTo(1));
+        Assert.That(instance.transform.GetChild(0).gameObject.activeSelf, Is.False);
+
         return indicator;
     }
 

@@ -8,47 +8,27 @@ public sealed class RopePickup : MonoBehaviour, ICableSource
 
     public Vector2 Position => transform.position;
 
-    public ICable Cable
-    {
-        get
-        {
-            Component host = _rope != null ? _rope : this;
-            return host.TryGetComponent(out ICable cable) ? cable : null;
-        }
-    }
+    public CableState CableState => _rope.State;
 
     public bool TryTake(out ITransferable end)
     {
         end = null;
-        ICable cable = Cable;
 
-        if (cable == null || cable.State != CableState.Inactive)
+        if (_rope.TryBegin(_button) == false)
             return false;
 
-        ICableButton button = _button != null ? _button : GetComponentInParent<ICableButton>();
+        end = _rope.End;
 
-        if (button == null || !cable.TryBegin(button))
-            return false;
-
-        end = cable.End;
         return true;
-    }
-
-    // The prototype scene still references this method from a serialized UI event.
-    public void Release()
-    {
-        if (_rope != null && Cable == null)
-            _rope.Release();
     }
 
     public bool TryRecall()
     {
-        ICable cable = Cable;
-
-        if (cable == null || (cable.State != CableState.Carried && cable.State != CableState.Connected))
+        if (CableState != CableState.Carried && CableState != CableState.Connected)
             return false;
 
-        cable.ReturnToSource();
+        _rope.ReturnToSource();
+
         return true;
     }
 }

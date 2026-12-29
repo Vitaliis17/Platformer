@@ -29,7 +29,7 @@ public class InteractiveButton : MonoBehaviour, ICableButton
 
     private void OnTriggerEnter2D(Collider2D collision)
     {
-        if (!isActiveAndEnabled)
+        if (isActiveAndEnabled == false)
             return;
 
         bool wasPressed = IsPressed;
@@ -46,12 +46,14 @@ public class InteractiveButton : MonoBehaviour, ICableButton
 
     private void FixedUpdate()
     {
-        if (!IsPressed)
+        if (IsPressed == false)
             return;
 
         // A collider can disappear without delivering OnTriggerExit2D.
-        _contacts.RemoveWhere(contact => contact == null || !contact.isActiveAndEnabled ||
-            (contact.attachedRigidbody != null && !contact.attachedRigidbody.simulated));
+        _contacts.RemoveWhere(contact =>
+            contact == null ||
+            contact.isActiveAndEnabled == false ||
+            (contact.attachedRigidbody != null && contact.attachedRigidbody.simulated == false));
         PublishChange(true);
     }
 
@@ -79,7 +81,7 @@ public class InteractiveButton : MonoBehaviour, ICableButton
 
     private async UniTask SetDeactivation()
     {
-        await UniTask.WaitUntil(() => !IsPressed, cancellationToken: this.GetCancellationTokenOnDestroy());
+        await UniTask.WaitUntil(() => IsPressed == false, cancellationToken: this.GetCancellationTokenOnDestroy());
 
         _activiter.Deactivate();
     }

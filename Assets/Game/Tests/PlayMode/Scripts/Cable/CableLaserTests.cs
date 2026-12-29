@@ -35,8 +35,21 @@ public class CableLaserTests
         handle.AddComponent<BoxCollider2D>();
         handle.AddComponent<Rigidbody2D>();
         CableEnd end = handle.AddComponent<CableEnd>();
+        SetField(rope, "_startAnchor", source.transform);
         SetField(rope, "_cableEnd", end);
-        SetField(rope, "_pathFactory", new RopePathFactory());
+
+        DiContainer container = CreateContainer();
+        InteractableObjectsInstaller installer = source.AddComponent<InteractableObjectsInstaller>();
+
+        container.Inject(installer);
+        installer.InstallBindings();
+        container.Bind<IZoneChecker>().FromInstance(new ZoneChecker(source.transform));
+        container.Bind<IHavePosition>().FromInstance(end);
+        container.Inject(rope);
+
+        Assert.That(container.Resolve<ICableAttachmentPresenter>(),
+            Is.Not.SameAs(container.Resolve<ICableAttachmentPresenter>()));
+
         source.SetActive(true);
 
         yield return null;
@@ -177,6 +190,7 @@ public class CableLaserTests
         shape.size = Vector2.one * 0.4f;
         handle.AddComponent<Rigidbody2D>();
         CableEnd end = handle.AddComponent<CableEnd>();
+        SetField(rope, "_startAnchor", source.transform);
         SetField(rope, "_cableEnd", end);
         source.SetActive(true);
         handle.SetActive(true);

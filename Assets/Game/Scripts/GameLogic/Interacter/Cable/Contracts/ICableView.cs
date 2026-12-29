@@ -1,5 +1,5 @@
 public interface ICableView
 {
-    void Refresh(ICable cable);
+    void Refresh(in CableViewData cable);
     void Hide();
 }

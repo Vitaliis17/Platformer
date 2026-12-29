@@ -1,6 +1,6 @@
 public enum CableState
 {
-    Inactive,
+    Inactive = 0,
     Held,
     Carried,
     Connected,

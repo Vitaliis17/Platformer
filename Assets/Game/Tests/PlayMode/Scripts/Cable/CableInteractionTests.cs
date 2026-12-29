@@ -16,7 +16,7 @@ public sealed class CableInteractionTests : CableInputFixture
         GameObject sourceObject = cable.gameObject;
         sourceObject.AddComponent<BoxCollider2D>();
         InteractionTestButton button = sourceObject.AddComponent<InteractionTestButton>();
-        Sources.Hit = sourceObject.AddComponent<RopePickup>();
+        Sources.Hit = new InteractionTestSource(cable, button);
 
         Assert.That(cable.EndBody.gameObject.activeSelf, Is.False);
         Press(true);
@@ -300,21 +300,30 @@ public sealed class InteractionTestButton : MonoBehaviour, ICableButton
 
 public sealed class InteractionTestSource : ICableSource
 {
-    public InteractionTestSource(ICable cable) => Cable = cable;
+    private readonly ICable _cable;
+    private readonly ICableButton _button;
+
+    public InteractionTestSource(ICable cable, ICableButton button = null)
+    {
+        _cable = cable;
+        _button = button;
+    }
 
     public Vector2 Position { get; set; }
-    public ICable Cable { get; }
+    public CableState CableState => _cable.State;
 
     public bool TryTake(out ITransferable end)
     {
-        bool started = Cable.TryBegin(null);
-        end = started ? Cable.End : null;
+        bool started = _cable.TryBegin(_button);
+        end = started ? _cable.End : null;
+
         return started;
     }
 
     public bool TryRecall()
     {
-        Cable.ReturnToSource();
+        _cable.ReturnToSource();
+
         return true;
     }
 }

@@ -34,7 +34,7 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
     public void FixedTick()
     {
-        if (_isPressing && !_container.IsEmpty())
+        if (_isPressing && _container.IsEmpty() == false)
             TransferHeld(_holdReader.HoldChanged.CurrentValue);
     }
 
@@ -44,16 +44,18 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
         if (item is ICableHandle handle)
         {
-            if (handle.Cable?.State != CableState.Held)
+            if (handle.Cable == null || handle.Cable.State != CableState.Held)
             {
                 _container.SetEmpty();
+
                 return;
             }
 
-            if (_origin is Player player && player.IsFalling && !IsInside(item.Rigidbody.position))
+            if (_origin is Player player && player.IsFalling && IsInside(item.Rigidbody.position) == false)
             {
                 _container.SetEmpty();
                 handle.Cable.ReturnToSource();
+
                 return;
             }
         }
@@ -71,15 +73,10 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
         _isPressing = isPressed;
 
-        if (isPressed)
-        {
-            if (_container.IsEmpty())
-                TakeItem();
-        }
-        else if (!_container.IsEmpty())
-        {
+        if (isPressed && _container.IsEmpty())
+            TakeItem();
+        else if (isPressed == false && _container.IsEmpty() == false)
             ReleaseItem();
-        }
     }
 
     private void TakeItem()
@@ -88,14 +85,18 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
         if (source != null)
         {
-            ICable cable = source.Cable;
-
-            if (cable != null && IsInside(source.Position))
+            if (IsInside(source.Position) == false)
             {
-                if (cable.State == CableState.Inactive && source.TryTake(out ITransferable end))
-                    _container.Set(end);
-                else if (cable.State == CableState.Carried || cable.State == CableState.Connected)
-                    source.TryRecall();
+                return;
+            }
+
+            if (source.CableState == CableState.Inactive && source.TryTake(out ITransferable end))
+            {
+                _container.Set(end);
+            }
+            else if (source.CableState == CableState.Carried || source.CableState == CableState.Connected)
+            {
+                source.TryRecall();
             }
 
             return;
@@ -105,8 +106,10 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
         if (socket?.Occupant is ICable connected)
         {
-            if (socket.ConnectionPoint != null && IsInside(socket.ConnectionPoint.position))
+            if (IsInside(socket.ConnectionPoint.position))
+            {
                 TryGrabCable(connected, CableState.Connected);
+            }
 
             return;
         }
@@ -114,14 +117,16 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
         IInventoryContainer inventory = _inventoryContainerRaycaster.Raycast();
         ITransferable item = _transferableRaycaster.Raycast();
 
-        if (inventory != null && !inventory.IsEmpty())
+        if (inventory != null && inventory.IsEmpty() == false)
         {
             ICableHandle carried = FindStoredHandle(inventory, item);
 
             if (carried != null)
             {
                 if (ReferenceEquals(inventory, _inventoryContainer))
+                {
                     TryGrabCable(carried.Cable, CableState.Carried);
+                }
 
                 return;
             }
@@ -132,17 +137,19 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
             item = _transferableRaycaster.Raycast();
         }
 
-        if (item == null || !IsInside(item.Position))
+        if (item == null || IsInside(item.Position) == false)
             return;
 
         if (item is ICableHandle handle)
         {
-            ICable cable = handle.Cable;
-
-            if (cable?.State == CableState.Connected)
-                TryGrabCable(cable, CableState.Connected);
-            else if (cable?.State == CableState.Carried && _inventoryContainer.IsEqual(item))
-                TryGrabCable(cable, CableState.Carried);
+            if (handle.Cable != null && handle.Cable.State == CableState.Connected)
+            {
+                TryGrabCable(handle.Cable, CableState.Connected);
+            }
+            else if (handle.Cable != null && handle.Cable.State == CableState.Carried && _inventoryContainer.IsEqual(item))
+            {
+                TryGrabCable(handle.Cable, CableState.Carried);
+            }
 
             return;
         }
@@ -161,7 +168,9 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
             foreach (ICableHandle child in component.GetComponentsInChildren<ICableHandle>(true))
             {
                 if (child is ITransferable item && inventory.IsEqual(item))
+                {
                     return child;
+                }
             }
         }
 
@@ -170,7 +179,7 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
     private void TryGrabCable(ICable cable, CableState expectedState)
     {
-        if (cable?.State == expectedState && IsInside(cable.End.Position) && cable.TryGrab())
+        if (cable != null && cable.State == expectedState && IsInside(cable.End.Position) && cable.TryGrab())
             _container.Set(cable.End);
     }
 
@@ -180,10 +189,12 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
         if (item is ICableHandle handle)
         {
-            ICable cable = handle.Cable;
-
-            if (cable?.State == CableState.Held && !TryPlaceCable(cable, item.Rigidbody.position))
-                cable.ReturnToSource();
+            if (handle.Cable != null &&
+                handle.Cable.State == CableState.Held &&
+                TryPlaceCable(handle.Cable, item.Rigidbody.position) == false)
+            {
+                handle.Cable.ReturnToSource();
+            }
         }
         else
         {
@@ -218,6 +229,7 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
         }
 
         IInventoryContainer inventory = _inventoryContainerRaycaster.Raycast();
+
         return inventory is Component slot && ReferenceEquals(inventory, _inventoryContainer) &&
             inventory.IsEmpty() && HasReachedTarget(slot, slot.transform, endPosition) &&
             cable.TryCarry(inventory, slot.transform);
@@ -225,7 +237,7 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
 
     private bool HasReachedTarget(object target, Transform mount, Vector2 endPosition)
     {
-        if (mount == null || !IsInside(mount.position) || !IsInside(endPosition))
+        if (IsInside(mount.position) == false || IsInside(endPosition) == false)
             return false;
 
         if (target is Component component)
@@ -233,11 +245,14 @@ public class RaycastPresenter : IInitializable, IFixedTickable, IDisposable
             foreach (Collider2D collider in component.GetComponents<Collider2D>())
             {
                 if (collider.enabled && collider.OverlapPoint(endPosition))
+                {
                     return true;
+                }
             }
         }
 
         const float positionTolerance = 0.001f;
+
         return (endPosition - (Vector2)mount.position).sqrMagnitude <= positionTolerance * positionTolerance;
     }
 

@@ -55,6 +55,24 @@ public sealed class RopeCollisionTests
     }
 
     [Test]
+    public void ResetRefreshesNearbyWallsBetweenCableUses()
+    {
+        BoxCollider2D wall = Box(Vector2.right, Vector2.one);
+        ICablePath path = Create(Vector2.zero, 2f);
+
+        Assert.That(path.Evaluate(Vector2.right, false).HitObstacle, Is.True);
+
+        wall.enabled = false;
+        path.Reset(Vector2.zero);
+        Assert.That(path.Evaluate(Vector2.right, false).HitObstacle, Is.False);
+
+        wall.enabled = true;
+        Physics2D.SyncTransforms();
+        path.Reset(Vector2.zero);
+        Assert.That(path.Evaluate(Vector2.right, false).HitObstacle, Is.True);
+    }
+
+    [Test]
     public void NarrowGapCannotPassCable()
     {
         Box(new Vector2(0, 0.55f), Vector2.one);
@@ -140,6 +158,35 @@ public sealed class RopeCollisionTests
     }
 
     [Test]
+    public void IndependentWallSharingBodyWithCompositeStillBlocksCable()
+    {
+        GameObject ground = NewObject("Mixed ground", Vector2.zero);
+        ground.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Static;
+        CompositeCollider2D composite = ground.AddComponent<CompositeCollider2D>();
+
+        AddCompositeBox(ground, new Vector2(4f, 0f), Vector2.one);
+        composite.GenerateGeometry();
+
+        BoxCollider2D wall = Box(new Vector2(2f, 0f), Vector2.one);
+        wall.transform.SetParent(ground.transform, false);
+        wall.compositeOperation = Collider2D.CompositeOperation.None;
+
+        ICablePath path = Create(Vector2.zero);
+        CableMove stop = path.Evaluate(Vector2.right * 5f, true);
+
+        Assert.That(wall.attachedRigidbody, Is.SameAs(composite.attachedRigidbody));
+        Assert.That(stop.HitObstacle, Is.True);
+        Assert.That(stop.Position.x, Is.EqualTo(1.44f).Within(0.001f));
+
+        wall.enabled = false;
+        path.Reset(Vector2.zero);
+        CableMove compositeStop = path.Evaluate(Vector2.right * 5f, true);
+
+        Assert.That(compositeStop.HitObstacle, Is.True);
+        Assert.That(compositeStop.Position.x, Is.EqualTo(3.44f).Within(0.001f));
+    }
+
+    [Test]
     public void CompositeTilemapIgnoresSeamsAcrossAdjacentTiles()
     {
         GameObject grid = NewObject("Grid", Vector2.zero);
@@ -189,10 +236,10 @@ public sealed class RopeCollisionTests
         ring.AddComponent<Rigidbody2D>().bodyType = RigidbodyType2D.Static;
         CompositeCollider2D composite = ring.AddComponent<CompositeCollider2D>();
         composite.geometryType = geometry;
-        AddRingSide(ring, new Vector2(0, -1.5f), new Vector2(4, 1));
-        AddRingSide(ring, new Vector2(0, 1.5f), new Vector2(4, 1));
-        AddRingSide(ring, new Vector2(-1.5f, 0), new Vector2(1, 2.2f));
-        AddRingSide(ring, new Vector2(1.5f, 0), new Vector2(1, 2.2f));
+        AddCompositeBox(ring, new Vector2(0, -1.5f), new Vector2(4, 1));
+        AddCompositeBox(ring, new Vector2(0, 1.5f), new Vector2(4, 1));
+        AddCompositeBox(ring, new Vector2(-1.5f, 0), new Vector2(1, 2.2f));
+        AddCompositeBox(ring, new Vector2(1.5f, 0), new Vector2(1, 2.2f));
         composite.GenerateGeometry();
 
         ICablePath path = Create(ring.transform.position);
@@ -202,11 +249,12 @@ public sealed class RopeCollisionTests
         Assert.That(ring.transform.InverseTransformPoint(blocked.Position).y, Is.EqualTo(0.94f).Within(0.02f));
     }
 
-    private void AddRingSide(GameObject ring, Vector2 local, Vector2 size)
+    private void AddCompositeBox(GameObject ground, Vector2 localPosition, Vector2 size)
     {
         BoxCollider2D box = Box(Vector2.zero, size);
-        box.transform.SetParent(ring.transform, false);
-        box.transform.localPosition = local;
+
+        box.transform.SetParent(ground.transform, false);
+        box.transform.localPosition = localPosition;
         box.compositeOperation = Collider2D.CompositeOperation.Merge;
     }
 

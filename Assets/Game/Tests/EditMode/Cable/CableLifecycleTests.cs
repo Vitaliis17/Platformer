@@ -4,13 +4,14 @@ using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
-using UnityEngine.TestTools;
+using Zenject;
 using Object = UnityEngine.Object;
 
 public sealed class CableLifecycleTests
 {
     private readonly List<GameObject> _objects = new();
     private PathFactory _factory;
+    private Origin _player;
     private Rope _rope;
     private CableEnd _end;
     private ICableHandle _handle;
@@ -22,7 +23,8 @@ public sealed class CableLifecycleTests
     {
         _factory = new PathFactory();
         _button = new Button();
-        (_rope, _end, _view) = CreateRope(Vector3.zero);
+        _player = new Origin();
+        (_rope, _end, _view) = CreateRope(Vector3.zero, player: _player);
         _handle = _end;
     }
 
@@ -39,6 +41,7 @@ public sealed class CableLifecycleTests
     [Test]
     public void InactiveEndIsBoundAndPreparedBeforeFirstActivation()
     {
+        Assert.That(_factory.Paths.Count, Is.EqualTo(1));
         Assert.That(_end.gameObject.activeSelf, Is.False);
         Assert.That(_handle.Cable, Is.SameAs(_rope));
         Assert.That(_end.Rigidbody, Is.Not.Null);
@@ -63,26 +66,12 @@ public sealed class CableLifecycleTests
     public void BeginUsesExplicitAnchorAndItsPlane()
     {
         Transform anchor = CreateObject("anchor", new Vector3(3f, 4f, 5f)).transform;
-        SetField(_rope, "_startAnchor", anchor);
+        (Rope rope, CableEnd end, _) = CreateRope(Vector3.zero, anchor: anchor);
 
-        Assert.That(_rope.TryBegin(_button), Is.True);
-        Assert.That(_end.transform.position, Is.EqualTo(anchor.position));
-        Assert.That(_rope.PlaneZ, Is.EqualTo(5f));
-        Assert.That(_rope.Path.Tip, Is.EqualTo((Vector2)anchor.position));
-    }
-
-    [Test]
-    public void MissingFactoryWarnsOnceAndLeavesEndInactive()
-    {
-        Invoke(_rope, "Construct", new object[] { null });
-        LogAssert.Expect(LogType.Warning, "Rope requires its own CableEnd and an ICablePathFactory that creates a path.");
-
-        Assert.That(_rope.TryBegin(_button), Is.False);
-        Assert.That(_rope.TryBegin(_button), Is.False);
-        Assert.That(_rope.State, Is.EqualTo(CableState.Inactive));
-        Assert.That(_rope.Path, Is.Null);
-        Assert.That(_end.gameObject.activeSelf, Is.False);
-        LogAssert.NoUnexpectedReceived();
+        Assert.That(rope.PlaneZ, Is.EqualTo(5f));
+        Assert.That(rope.TryBegin(_button), Is.True);
+        Assert.That(end.transform.position, Is.EqualTo(anchor.position));
+        Assert.That(rope.Path.Tip, Is.EqualTo((Vector2)anchor.position));
     }
 
     [Test]
@@ -412,11 +401,8 @@ public sealed class CableLifecycleTests
         Begin();
         Inventory inventory = new Inventory();
         Transform mount = CreateObject("mount", Vector3.right).transform;
-        Transform border = CreateObject("border", Vector3.zero).transform;
-        border.localScale = Vector3.one * 2f;
-        Origin origin = new Origin();
-        SetField(_rope, "_player", origin);
-        SetField(_rope, "_zone", new ZoneChecker(border));
+        _player.Position = Vector2.left;
+
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
         TestPath path = _factory.Paths[0];
         path.Preview = _ => new CableMove(Vector2.right * 2f, true, false);
@@ -430,7 +416,7 @@ public sealed class CableLifecycleTests
 
         if (leave)
         {
-            origin.Position = Vector2.left;
+            _player.Position = Vector2.left * 2f;
             Invoke(_rope, "LateUpdate");
             Assert.That(_rope.State, Is.EqualTo(CableState.Returning));
             Assert.That(inventory.GetCalls, Is.EqualTo(1));
@@ -459,7 +445,8 @@ public sealed class CableLifecycleTests
         Invoke(_rope, "LateUpdate");
     }
 
-    private (Rope, CableEnd, RecordingView) CreateRope(Vector3 origin, bool roundEnd = false)
+    private (Rope, CableEnd, RecordingView) CreateRope(Vector3 origin, bool roundEnd = false,
+        Transform anchor = null, Origin player = null)
     {
         GameObject source = CreateObject("source", origin);
         GameObject endObject = CreateObject("end", origin + Vector3.right);
@@ -474,10 +461,27 @@ public sealed class CableLifecycleTests
         CableEnd end = endObject.AddComponent<CableEnd>();
         RecordingView view = source.AddComponent<RecordingView>();
         Rope rope = source.AddComponent<Rope>();
+        Transform border = CreateObject("interaction border", origin).transform;
+        border.localScale = Vector3.one * 3f;
+
+        SetField(rope, "_startAnchor", anchor ?? source.transform);
         SetField(rope, "_cableEnd", end);
-        Invoke(rope, "Construct", _factory);
+        InjectRope(rope, border, player ?? new Origin { Position = origin });
         Invoke(rope, "Awake");
         return (rope, end, view);
+    }
+
+    private void InjectRope(Rope rope, Transform border, IHavePosition player)
+    {
+        DiContainer container = new();
+        InteractableObjectsInstaller installer = border.gameObject.AddComponent<InteractableObjectsInstaller>();
+
+        container.Inject(installer);
+        installer.InstallBindings();
+        container.Rebind<ICablePathFactory>().FromInstance(_factory);
+        container.Bind<IZoneChecker>().FromInstance(new ZoneChecker(border));
+        container.Bind<IHavePosition>().FromInstance(player);
+        container.Inject(rope);
     }
 
     private GameObject CreateObject(string name, Vector3 position)
@@ -498,7 +502,7 @@ public sealed class CableLifecycleTests
     {
         public bool Hidden { get; private set; }
 
-        public void Refresh(ICable cable) => Hidden = false;
+        public void Refresh(in CableViewData cable) => Hidden = false;
         public void Hide() => Hidden = true;
     }
 

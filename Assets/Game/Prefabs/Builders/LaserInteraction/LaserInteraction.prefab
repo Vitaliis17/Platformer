@@ -135,6 +135,11 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 2405654501692918753, guid: fd91157137277dc41ad56c421feca870, type: 3}
   m_PrefabInstance: {fileID: 932423404218537010}
   m_PrefabAsset: {fileID: 0}
+--- !u!4 &7731758095172021072 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 7474879307984043874, guid: fd91157137277dc41ad56c421feca870, type: 3}
+  m_PrefabInstance: {fileID: 932423404218537010}
+  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &4418824454259589694
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -5,42 +5,47 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public sealed class RopeRenderer : MonoBehaviour, ICableView
 {
-    [SerializeField] private bool _drawGizmos;
-
-    private LineRenderer _line;
-    private ICable _debugCable;
+    [SerializeField] private LineRenderer _line;
 
     private void Awake()
     {
-        _line = GetComponent<LineRenderer>();
+        const int RoundedVertexCount = 3;
+
         _line.useWorldSpace = true;
         _line.loop = false;
         _line.alignment = LineAlignment.TransformZ;
-        _line.numCornerVertices = 3;
-        _line.numCapVertices = 3;
+        _line.numCornerVertices = RoundedVertexCount;
+        _line.numCapVertices = RoundedVertexCount;
         _line.widthCurve = AnimationCurve.Constant(0f, 1f, 1f);
+
         Hide();
     }
 
-    public void Refresh(ICable cable)
+    private void OnDisable()
+        => Hide();
+
+    public void Refresh(in CableViewData cable)
     {
-        if (!isActiveAndEnabled || cable == null || cable.State == CableState.Inactive ||
-            cable.Path == null)
+        const int MinPointCount = 2;
+        const float RadiusToDiameterMultiplier = 2f;
+
+        if (isActiveAndEnabled == false || cable.State == CableState.Inactive)
         {
             Hide();
+
             return;
         }
 
-        _debugCable = cable;
-        IReadOnlyList<Vector2> points = cable.Path.Points;
+        IReadOnlyList<Vector2> points = cable.Points;
 
-        if (points == null || points.Count < 2 || cable.Path.Length <= 0f)
+        if (points == null || points.Count < MinPointCount || cable.Length <= 0f)
         {
-            ClearLine();
+            Hide();
+
             return;
         }
 
-        _line.widthMultiplier = 2f * cable.Radius;
+        _line.widthMultiplier = RadiusToDiameterMultiplier * cable.Radius;
         _line.positionCount = points.Count;
 
         for (int i = 0; i < points.Count; i++)
@@ -51,39 +56,10 @@ public sealed class RopeRenderer : MonoBehaviour, ICableView
 
     public void Hide()
     {
-        _debugCable = null;
-        ClearLine();
-    }
-
-    private void ClearLine()
-    {
-        if (_line == null)
-            return;
-
         _line.enabled = false;
         _line.positionCount = 0;
     }
 
-    private void OnDisable() => Hide();
-
-    private void OnDrawGizmos()
-    {
-        if (!_drawGizmos || _debugCable?.Path == null)
-            return;
-
-        ICablePath path = _debugCable.Path;
-        IReadOnlyList<Vector2> points = path.Points;
-        float z = _debugCable.PlaneZ;
-        Color previousColor = Gizmos.color;
-        Gizmos.color = Color.cyan;
-
-        for (int i = 1; points != null && i < points.Count - 1; i++)
-            Gizmos.DrawWireSphere(OnPlane(points[i], z), _debugCable.Radius);
-
-        Gizmos.color = Color.yellow;
-        Gizmos.DrawWireSphere(OnPlane(path.LastPivot, z), path.FreeRadius);
-        Gizmos.color = previousColor;
-    }
-
-    private static Vector3 OnPlane(Vector2 point, float z) => new(point.x, point.y, z);
+    private Vector3 OnPlane(Vector2 point, float z)
+        => new(point.x, point.y, z);
 }
