@@ -13,9 +13,9 @@ public class RaycasterInstaller : MonoInstaller
     {
         Container.BindInterfacesTo<RaycastPresenter>().AsSingle();
 
-        Container.Bind<InteractionTargetSelector>().AsSingle();
+        Container.Bind<IInteractionTargetSelector>().To<InteractionTargetSelector>().AsSingle();
 
-        Container.Bind<PointerInteraction>().AsSingle();
+        Container.Bind<IPointerInteraction>().To<PointerInteraction>().AsSingle();
         Container.Bind<IHoldBehaviour>().To<ItemHoldBehaviour>().AsSingle();
         Container.Bind<ISpecialHoldBehaviour>().To<CableHoldBehaviour>().AsSingle();
 

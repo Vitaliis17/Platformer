@@ -133,10 +133,16 @@ public sealed class Rope : MonoBehaviour, ICable
         if (TryReturnIfOutsideReach())
             return false;
 
-        if (_tracking.TryGetGrabPosition(State == CableState.Carried, PlaneZ, out Vector3 position) == false)
+        bool carried = State == CableState.Carried;
+
+        if (_tracking.TryGetGrabPosition(carried, PlaneZ, out Vector3 position, out bool recover) == false)
             return false;
 
-        _attachments.Release(this);
+        if (_attachments.TryDetachForGrab(this) == false)
+            return false;
+
+        if (recover)
+            _tracking.RecoverAt(position);
 
         State = CableState.Held;
         _cableEnd.SetMode(State);

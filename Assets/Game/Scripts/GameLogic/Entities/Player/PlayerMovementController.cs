@@ -8,7 +8,7 @@ public class PlayerMovementController : IInitializable, IDisposable
     [Inject] private IMovementReader _movementReader;
     [Inject] private IJumpReader _jumpReader;
 
-    [Inject] private Player _player;
+    [Inject] private IPlayerMovementInput _player;
     [Inject] private IVelocitySetter _setter;
 
     [Inject] private ICurrentAnimationNameContainer _animationNameContainer;
@@ -44,8 +44,7 @@ public class PlayerMovementController : IInitializable, IDisposable
                 && _animationNameContainer.CurrentAnimationName != AnimationNames.Landing
                 && _groundChecker.HaveTriggered();
 
-            if (!_player.TryQueueCableJump(allowGroundJump) && allowGroundJump)
-                _player.Jump();
+            _player.RequestJump(allowGroundJump);
         }));
 
         _bag.Add(Observable.Interval(TimeSpan.FromSeconds(Time.fixedDeltaTime))

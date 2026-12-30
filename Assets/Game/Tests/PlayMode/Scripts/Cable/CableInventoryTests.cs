@@ -13,10 +13,10 @@ public sealed class CableInventoryTests : CableInputFixture
         Press(false);
         Assert.That(cable.State, Is.EqualTo(CableState.Carried));
         Assert.That(Slot.IsEqual(cable.End), Is.True);
-        Assert.That(Slot.GetCalls, Is.Zero);
+        Assert.That(Slot.ExtractionCount, Is.Zero);
 
         Press(true);
-        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
         Assert.That(Slot.IsEmpty(), Is.True);
         Assert.That(Hands.Get(), Is.SameAs(cable.End));
     }
@@ -32,7 +32,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Items.Hit = cable.EndBody;
         Press(true);
 
-        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
         Assert.That(Hands.Get(), Is.SameAs(cable.End));
     }
 
@@ -47,7 +47,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Press(true);
 
         Assert.That(cable.GrabCalls, Is.EqualTo(1));
-        Assert.That(Slot.GetCalls, Is.Zero);
+        Assert.That(Slot.ExtractionCount, Is.Zero);
         Assert.That(Slot.IsEqual(cable.End), Is.True);
         Assert.That(Hands.IsEmpty(), Is.True);
     }
@@ -59,7 +59,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Item existing = occupied ? CreateItem<Box>() : null;
 
         if (occupied)
-            Slot.Set(existing);
+            Slot.TrySet(existing);
 
         InteractionTestCable cable = BeginDrag();
         cable.AllowCarry = false;
@@ -109,7 +109,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Press(true);
 
         Assert.That(Slot.IsEmpty(), Is.True);
-        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
         Assert.That(first.ReturnCalls, Is.EqualTo(1));
         Assert.That(second.ReturnCalls, Is.EqualTo(1));
     }
@@ -133,7 +133,7 @@ public sealed class CableInventoryTests : CableInputFixture
         Items.Hit = null;
         Press(true);
         Assert.That(Hands.Get(), Is.SameAs(item));
-        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
         Assert.That(item.GetComponent<Collider2D>().isTrigger, Is.False);
 
         Inventories.Hit = null;
@@ -156,7 +156,7 @@ public sealed class CableInventoryTests : CableInputFixture
 
         Assert.That(Hands.Get(), Is.SameAs(Items.Hit));
         Assert.That(Slot.IsEqual(cable.End), Is.True);
-        Assert.That(Slot.GetCalls, Is.Zero);
+        Assert.That(Slot.ExtractionCount, Is.Zero);
     }
 
     [Test]
@@ -164,14 +164,14 @@ public sealed class CableInventoryTests : CableInputFixture
     {
         Item stored = CreateItem<Key>();
         Slot.transform.position = Vector2.right * 6f;
-        Slot.Set(stored);
+        Slot.TrySet(stored);
         Inventories.Hit = Slot;
         Items.Hit = CreateItem<Box>();
 
         Press(true);
 
         Assert.That(Hands.IsEmpty(), Is.True);
-        Assert.That(Slot.GetCalls, Is.Zero);
+        Assert.That(Slot.ExtractionCount, Is.Zero);
         Assert.That(Slot.IsEqual(stored), Is.True);
     }
 
@@ -212,16 +212,87 @@ public sealed class CableInventoryTests : CableInputFixture
     public void DirectItemHitExtractsFromOwnSlotOnce()
     {
         Item item = CreateItem<Box>();
-        Slot.Set(item);
+        Slot.TrySet(item);
         item.TurnOnTrigger();
         Items.Hit = item;
 
         Press(true);
 
-        Assert.That(Slot.GetCalls, Is.EqualTo(1));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
         Assert.That(Slot.IsEmpty(), Is.True);
         Assert.That(Hands.Get(), Is.SameAs(item));
         Assert.That(item.GetComponent<Collider2D>().isTrigger, Is.False);
+    }
+
+    [Test]
+    public void ReadingOrExtractingAnotherItemKeepsTheSlotIntact()
+    {
+        Item box = CreateItem<Box>();
+        Item key = CreateItem<Key>();
+        Transform parent = CreateObject("Parent").transform;
+        box.transform.SetParent(parent);
+
+        Assert.That(Slot.TrySet(box), Is.True);
+        Assert.That(Slot.Peek(), Is.SameAs(box));
+        Assert.That(Slot.TryExtract(key), Is.False);
+        Assert.That(Slot.Peek(), Is.SameAs(box));
+        Assert.That(box.transform.parent, Is.EqualTo(Slot.transform));
+        Assert.That(box.Rigidbody.bodyType, Is.EqualTo(RigidbodyType2D.Kinematic));
+
+        Assert.That(Slot.TryExtract(box), Is.True);
+        Assert.That(Slot.TryExtract(box), Is.False);
+        Assert.That(box.transform.parent, Is.EqualTo(parent));
+        Assert.That(box.Rigidbody.bodyType, Is.EqualTo(RigidbodyType2D.Dynamic));
+    }
+
+    [Test]
+    public void FallAnimationTreatsOnlyTheKeyLikeAnEmptySlot()
+    {
+        DiContainer container = new();
+        container.Bind<IInventoryContainer>().FromInstance(Slot);
+        IEmptyCheckerExceptItems rule = container.Instantiate<FallAnimationInventory>();
+        Item key = CreateItem<Key>();
+
+        Assert.That(rule.HaveNoOrExceptItems(), Is.True);
+        Assert.That(Slot.TrySet(key), Is.True);
+        Assert.That(rule.HaveNoOrExceptItems(), Is.True);
+        Assert.That(Slot.TryExtract(key), Is.True);
+        Assert.That(Slot.TrySet(CreateItem<Box>()), Is.True);
+        Assert.That(rule.HaveNoOrExceptItems(), Is.False);
+    }
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void RefusedExtractionLeavesPhysicsAndOwnershipUnchanged(bool throughSlot)
+    {
+        Item box = CreateItem<Box>();
+        Assert.That(Slot.TrySet(box), Is.True);
+        box.TurnOnTrigger();
+        Slot.AllowExtraction = false;
+
+        if (throughSlot)
+            Inventories.Hit = Slot;
+        else
+            Items.Hit = box;
+
+        Press(true);
+        SampleDrag(Vector2.right);
+        Press(false);
+
+        Assert.That(Hands.IsEmpty(), Is.True);
+        Assert.That(Drag.Item, Is.Null);
+        Assert.That(Slot.Peek(), Is.SameAs(box));
+        Assert.That(box.transform.parent, Is.EqualTo(Slot.transform));
+        Assert.That(box.Rigidbody.bodyType, Is.EqualTo(RigidbodyType2D.Kinematic));
+        Assert.That(box.Rigidbody.gravityScale, Is.EqualTo(1f));
+        Assert.That(box.Rigidbody.mass, Is.EqualTo(1f));
+        Assert.That(box.GetComponent<Collider2D>().isTrigger, Is.True);
+
+        Slot.AllowExtraction = true;
+        Press(true);
+
+        Assert.That(Hands.Get(), Is.SameAs(box));
+        Assert.That(Slot.ExtractionCount, Is.EqualTo(1));
     }
 
     private T CreateItem<T>() where T : Item
@@ -247,11 +318,16 @@ public sealed class CableInventoryTests : CableInputFixture
 
 public sealed class InteractionTestInventory : InventoryContainer, IInventoryContainer
 {
-    public int GetCalls { get; private set; }
+    public bool AllowExtraction { get; set; } = true;
+    public int ExtractionCount { get; private set; }
 
-    ITransferable IContainerReceiver.Get()
+    bool IInventoryContainer.TryExtract(ITransferable expected)
     {
-        GetCalls++;
-        return base.Get();
+        if (AllowExtraction == false || base.TryExtract(expected) == false)
+            return false;
+
+        ExtractionCount++;
+
+        return true;
     }
 }

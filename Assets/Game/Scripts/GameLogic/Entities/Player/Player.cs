@@ -4,7 +4,7 @@ using Zenject;
 
 [RequireComponent(typeof(Rigidbody2D))]
 [DefaultExecutionOrder(200)]
-public class Player : MonoBehaviour, IFallState, IHavePosition, IMovable, IMovableEvents, IVelocitySetter
+public class Player : MonoBehaviour, IPlayerMovementInput, IFallState, IHavePosition, IMovable, IMovableEvents, IVelocitySetter
 {
     [Inject(Id = IdNames.Horizontal)] private ITransportable _horizontalMover;
     [Inject(Id = IdNames.Vertical)] private ITransportable _verticalMover;
@@ -18,7 +18,7 @@ public class Player : MonoBehaviour, IFallState, IHavePosition, IMovable, IMovab
     [Inject] private IInventoryContainer _inventory;
     [InjectOptional] private IContainer _hand;
     [InjectOptional] private IZoneChecker _interactionZone;
-    [Inject] private CableMovementController _cableMovement;
+    [Inject] private ICableMovement _cableMovement;
 
     private readonly Subject<Unit> _isHorizontalMoved = new();
     private readonly Subject<Unit> _isVerticalMoved = new();
@@ -26,10 +26,6 @@ public class Player : MonoBehaviour, IFallState, IHavePosition, IMovable, IMovab
     private readonly Subject<Unit> _isJumped = new();
 
     private Rigidbody2D _rigidbody;
-    private ICable _jumpCable;
-    private bool _allowGroundJump;
-    private bool _wasCarrying;
-    private bool _preserveAirMomentum;
     private float _horizontalInput;
 
     public Vector2 Position => transform.position;
@@ -48,91 +44,62 @@ public class Player : MonoBehaviour, IFallState, IHavePosition, IMovable, IMovab
 
     public void SetVelocity(bool isLadder)
     {
-        if (_rigidbody == null || _wasCarrying || _preserveAirMomentum || FindCarriedCable() != null)
+        if (_rigidbody == null || _cableMovement.RequiresFixedStep(FindCarriedCable()))
             return;
 
         Vector2 velocity = ConsumeMovement(isLadder);
         _rigidbody.linearVelocity = LimitHeldMovement(velocity, _groundChecker.HaveTriggered(), Time.fixedDeltaTime);
     }
 
-    internal void ReadHorizontalInput(float horizontal)
+    public void ReadHorizontalInput(float horizontal)
         => _horizontalInput = horizontal;
 
-    internal bool TryQueueCableJump(bool allowGroundJump)
+    public void RequestJump(bool allowGroundJump)
     {
         ICable cable = FindCarriedCable();
 
         if (cable == null)
-            return false;
-
-        if (allowGroundJump || (!_groundChecker.HaveTriggered() && cable.IsTaut))
         {
-            _jumpCable = cable;
-            _allowGroundJump = allowGroundJump;
+            if (allowGroundJump)
+            {
+                Jump();
+            }
+
+            return;
         }
 
-        return true;
+        if (allowGroundJump || (_groundChecker.HaveTriggered() == false && cable.IsTaut))
+            _cableMovement.QueueJump(cable, allowGroundJump);
     }
 
     private void FixedUpdate()
     {
         ICable cable = FindCarriedCable();
 
-        if (cable == null && !_wasCarrying && !_preserveAirMomentum)
+        if (_cableMovement.RequiresFixedStep(cable) == false)
             return;
 
-        bool grounded = _groundChecker.HaveTriggered();
         bool ladder = _ladderMap.HaveTriggered();
-
-        if (grounded)
-            _preserveAirMomentum = false;
-
-        bool justReleased = cable == null && _wasCarrying && !grounded;
-        _wasCarrying = cable != null;
-        _preserveAirMomentum |= justReleased;
-
-        bool jumpRequested = cable != null && ReferenceEquals(cable, _jumpCable);
-        bool groundJump = jumpRequested && grounded && _allowGroundJump;
-        bool releaseRequested = jumpRequested && !_allowGroundJump;
-        _jumpCable = null;
-
         float step = Time.fixedDeltaTime;
-        Vector2 bodyVelocity = _rigidbody.linearVelocity;
-        Vector2 velocity = ConsumeMovement(ladder);
 
-        if (justReleased)
-            velocity = bodyVelocity;
-        else if (_preserveAirMomentum && !ladder)
-            velocity = _cableMovement.ApplyAirControl(bodyVelocity, _horizontalInput, step);
-
-        if (groundJump)
-            velocity.y += _jumpVelocityData.Multiplier;
-
-        if (cable != null)
+        CableMovementFrame frame = new()
         {
-            Transform inventoryMount = _inventory.ConnectionPoint;
-            Vector2 mount = _rigidbody.position + (Vector2)(inventoryMount.position - transform.position);
-            Vector2 gravityDelta = Physics2D.gravity * (_rigidbody.gravityScale * step);
-            bool loaded = false;
+            Cable = cable,
+            Mount = _rigidbody.position + (Vector2)(_inventory.ConnectionPoint.position - transform.position),
+            DriveVelocity = ConsumeMovement(ladder),
+            BodyVelocity = _rigidbody.linearVelocity,
+            GravityDelta = Physics2D.gravity * (_rigidbody.gravityScale * step),
+            HorizontalInput = _horizontalInput,
+            JumpSpeed = _jumpVelocityData.Multiplier,
+            DeltaTime = step,
+            Grounded = _groundChecker.HaveTriggered(),
+            OnLadder = ladder
+        };
 
-            if (grounded && !ladder && !groundJump)
-                velocity = _cableMovement.ConstrainGroundVelocity(cable.Path, mount, velocity, step);
-            else
-                velocity = _cableMovement.ConstrainVelocity(cable, mount, velocity, bodyVelocity,
-                    gravityDelta, _horizontalInput, !grounded && !ladder, releaseRequested, step, out loaded);
+        Vector2 velocity = _cableMovement.Step(frame, out bool jumped);
+        _rigidbody.linearVelocity = LimitHeldMovement(velocity, frame.Grounded, step);
 
-            _preserveAirMomentum |= loaded;
-
-            if (loaded && releaseRequested)
-            {
-                cable.ReturnToSource();
-                _wasCarrying = false;
-            }
-        }
-
-        _rigidbody.linearVelocity = LimitHeldMovement(velocity, grounded, step);
-
-        if (groundJump)
+        if (jumped)
             _isJumped.OnNext(Unit.Default);
     }
 

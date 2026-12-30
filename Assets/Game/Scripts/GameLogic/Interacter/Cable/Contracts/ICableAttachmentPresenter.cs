@@ -8,5 +8,6 @@ public interface ICableAttachmentPresenter
     bool TryDock(ICable cable, ICableSocket socket, Transform mount);
     bool HasDestination(ICable cable);
     bool IsWithinReach(Vector2 tip);
+    bool TryDetachForGrab(ICable cable);
     void Release(ICable cable);
 }

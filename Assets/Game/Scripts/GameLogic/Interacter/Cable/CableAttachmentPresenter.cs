@@ -48,6 +48,24 @@ internal sealed class CableAttachmentPresenter : ICableAttachmentPresenter
     public bool IsWithinReach(Vector2 tip)
         => _zoneChecker.IsInside(_player.Position, tip);
 
+    public bool TryDetachForGrab(ICable cable)
+    {
+        if (_inventory == null)
+        {
+            Release(cable);
+
+            return true;
+        }
+
+        if (_inventory.TryExtract(cable.End) == false)
+            return false;
+
+        _inventory = null;
+        Mount = null;
+
+        return true;
+    }
+
     public void Release(ICable cable)
     {
         IInventoryContainer inventory = _inventory;
@@ -57,8 +75,7 @@ internal sealed class CableAttachmentPresenter : ICableAttachmentPresenter
         _socket = null;
         Mount = null;
 
-        if (inventory != null && inventory.IsEqual(cable.End))
-            inventory.Get();
+        inventory?.TryExtract(cable.End);
 
         if (socket != null && ReferenceEquals(socket.Occupant, cable))
             socket.Disconnect(cable);

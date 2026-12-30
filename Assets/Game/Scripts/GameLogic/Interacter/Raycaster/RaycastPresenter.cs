@@ -11,7 +11,7 @@ public sealed class RaycastPresenter : IInitializable, IFixedTickable, IDisposab
     [Inject] private IZoneChecker _zone;
     [Inject] private IHavePosition _player;
 
-    [Inject] private PointerInteraction _interaction;
+    [Inject] private IPointerInteraction _interaction;
     [Inject] private IHoldBehaviour _defaultHold;
     [Inject] private List<ISpecialHoldBehaviour> _specialHolds;
     [Inject] private ITransferator<ITransferable> _transferator;

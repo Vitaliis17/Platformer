@@ -55,7 +55,7 @@ public sealed class CableLifecycleTests
         Assert.That(_rope.Button, Is.SameAs(button));
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
         Assert.That(_end.OnPointerPress(), Is.SameAs(_end));
-        Assert.That(inventory.GetCalls, Is.EqualTo(1));
+        Assert.That(inventory.ExtractionCount, Is.EqualTo(1));
         Assert.That(_rope.TryCarry(inventory, mount), Is.True);
 
         Assert.That(pickup.OnPointerPress(), Is.Null);
@@ -208,7 +208,7 @@ public sealed class CableLifecycleTests
         Assert.That(_rope.TryCarry(inventory, mount), Is.False);
         Assert.That(inventory.IsEqual(other), Is.True);
         Assert.That(inventory.SetCalls, Is.EqualTo(1));
-        inventory.Get();
+        inventory.TryExtract(other);
 
         path.Preview = target => new CableMove(target, false, true);
         Assert.That(_rope.TryCarry(inventory, mount), Is.False);
@@ -227,6 +227,28 @@ public sealed class CableLifecycleTests
         Assert.That(_rope.State, Is.EqualTo(CableState.Held));
         Assert.That(_end.Position, Is.EqualTo(tip));
         Assert.That(inventory.IsEmpty(), Is.True);
+    }
+
+    [Test]
+    public void RefusedExtractionPreservesAttachmentUntilNextGrab()
+    {
+        Begin();
+        Inventory inventory = new() { AllowExtraction = false };
+        Transform mount = CreateObject("mount", Vector3.right).transform;
+        Assert.That(_rope.TryCarry(inventory, mount), Is.True);
+
+        Assert.That(_end.OnPointerPress(), Is.Null);
+        Invoke(_rope, "LateUpdate");
+
+        Assert.That(_rope.State, Is.EqualTo(CableState.Carried));
+        Assert.That(_end.transform.parent, Is.EqualTo(mount));
+        Assert.That(inventory.Peek(), Is.SameAs(_end));
+        Assert.That(inventory.ExtractionCount, Is.Zero);
+
+        inventory.AllowExtraction = true;
+        Assert.That(_end.OnPointerPress(), Is.SameAs(_end));
+        Assert.That(inventory.ExtractionCount, Is.EqualTo(1));
+        Assert.That(_rope.State, Is.EqualTo(CableState.Held));
     }
 
     [Test]
@@ -257,7 +279,7 @@ public sealed class CableLifecycleTests
         Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
         Assert.That(_end.Position, Is.EqualTo((Vector2)mount.position));
         Assert.That(_rope.TryGrab(), Is.False);
-        Assert.That(inventory.GetCalls, Is.EqualTo(1));
+        Assert.That(inventory.ExtractionCount, Is.EqualTo(1));
         Assert.That(inventory.IsEmpty(), Is.True);
         Assert.That(_rope.State, Is.EqualTo(CableState.Held));
         Assert.That(_end.transform.parent, Is.SameAs(home));
@@ -312,7 +334,7 @@ public sealed class CableLifecycleTests
 
         _rope.ReturnToSource();
         _rope.ReturnToSource();
-        Assert.That(inventory.GetCalls, Is.EqualTo(1));
+        Assert.That(inventory.ExtractionCount, Is.EqualTo(1));
         Assert.That(inventory.IsEmpty(), Is.True);
         Assert.That(playerBody.linearVelocity, Is.EqualTo(new Vector2(2f, 7f)));
         Assert.That(other.State, Is.EqualTo(CableState.Held));
@@ -434,7 +456,7 @@ public sealed class CableLifecycleTests
         mount.position = Vector3.right * 3f;
         Invoke(_rope, "LateUpdate");
         Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
-        Assert.That(inventory.GetCalls, Is.Zero);
+        Assert.That(inventory.ExtractionCount, Is.Zero);
         mount.position = Vector3.right * 2.05f;
         Invoke(_rope, "LateUpdate");
         Assert.That(_rope.Tracking, Is.EqualTo(RopeTrackingState.Blocked));
@@ -444,7 +466,7 @@ public sealed class CableLifecycleTests
             _player.Position = Vector2.left * 2f;
             Invoke(_rope, "LateUpdate");
             Assert.That(_rope.State, Is.EqualTo(CableState.Returning));
-            Assert.That(inventory.GetCalls, Is.EqualTo(1));
+            Assert.That(inventory.ExtractionCount, Is.EqualTo(1));
             Assert.That(_rope.Path.Tip, Is.EqualTo(Vector2.right * 2f));
         }
         else
@@ -541,7 +563,8 @@ public sealed class CableLifecycleTests
     {
         private ITransferable _item;
         public int SetCalls { get; private set; }
-        public int GetCalls { get; private set; }
+        public bool AllowExtraction { get; set; } = true;
+        public int ExtractionCount { get; private set; }
 
         public Transform ConnectionPoint => null;
         public bool Contains(Vector2 point) => false;
@@ -566,13 +589,16 @@ public sealed class CableLifecycleTests
             _item = item;
         }
 
-        public ITransferable Get()
+        public bool TryExtract(ITransferable expected)
         {
-            GetCalls++;
-            ITransferable item = _item;
+            if (AllowExtraction == false || _item == null || IsEqual(expected) == false)
+                return false;
+
+            ExtractionCount++;
             _item = null;
-            item.Rigidbody.bodyType = RigidbodyType2D.Dynamic;
-            return item;
+            expected.Rigidbody.bodyType = RigidbodyType2D.Dynamic;
+
+            return true;
         }
     }
 

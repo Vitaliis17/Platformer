@@ -515,7 +515,7 @@ public sealed class InteractionTestCable : MonoBehaviour, ICable
             return false;
 
         _slot = inventory;
-        _slot.Set(End);
+        _slot.TrySet(End);
         State = CableState.Carried;
         return true;
     }
@@ -553,7 +553,7 @@ public sealed class InteractionTestCable : MonoBehaviour, ICable
 
     private void ReleaseAttachment()
     {
-        _slot?.Get();
+        _slot?.TryExtract(End);
         _slot = null;
         _socket?.Disconnect(this);
         _socket = null;

@@ -16,6 +16,7 @@ public class PlayerInstaller : MonoInstaller
         Vector2 horizontalDirection = Vector2.right;
         Vector2 VerticalDirection = Vector2.up;
 
+        Container.Bind<IEmptyCheckerExceptItems>().To<FallAnimationInventory>().AsSingle();
         Container.BindInterfacesTo<PlayerAnimationPresenter>().AsSingle();
         Container.BindInterfacesTo<PlayerFlipPresenter>().AsSingle().WithArguments(_playerRenderer);
         Container.BindInterfacesTo<PlayerMovementController>().AsSingle();
@@ -33,7 +34,7 @@ public class PlayerInstaller : MonoInstaller
         BindMovementVelocityData();
         BindJumpingVelocityData();
 
-        Container.Bind<CableMovementController>()
+        Container.Bind<ICableMovement>()
             .FromMethod(_ => new CableMovementController(_cableMovementData != null ? _cableMovementData : null))
             .AsSingle();
 
@@ -41,6 +42,7 @@ public class PlayerInstaller : MonoInstaller
 
         Container.Bind<Player>().FromComponentInHierarchy().AsSingle();
 
+        Container.Bind<IPlayerMovementInput>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IFallState>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IHavePosition>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();
         Container.Bind<IMovable>().FromMethod(ctx => ctx.Container.Resolve<Player>()).AsSingle();

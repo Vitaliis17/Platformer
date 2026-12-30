@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -45,7 +44,7 @@ public sealed class CableSwingTests
         container.Bind<IHaveTriggerEvent>().WithId(TriggerNames.GroundChecker).FromInstance(_ground);
         container.Bind<IHaveTriggerEvent>().WithId(TriggerNames.Ladder).FromInstance(_ladder);
         container.Bind<IInventoryContainer>().FromInstance(_inventory);
-        container.Bind<CableMovementController>().FromInstance(new CableMovementController());
+        container.Bind<ICableMovement>().FromInstance(new CableMovementController());
         container.Bind<IJumpable>().FromInstance(new UnexpectedLegacyJump());
         container.Inject(_player);
     }
@@ -80,7 +79,7 @@ public sealed class CableSwingTests
         Vector2 momentum = _body.linearVelocity;
         Assert.That(momentum.x, Is.InRange(0.45f, 0.8f));
         Assert.That(momentum.y, Is.GreaterThan(0.01f));
-        QueueJump(allowGroundJump: false);
+        _player.RequestJump(allowGroundJump: false);
         Tick(input: -1f);
 
         Assert.That(_carried.State, Is.EqualTo(CableState.Returning));
@@ -101,7 +100,7 @@ public sealed class CableSwingTests
         CableSwingTestHandle handheld = Create("Second cable in hand").AddComponent<CableSwingTestHandle>();
         handheld.Configure(Vector2.zero, 0f);
 
-        QueueJump(allowGroundJump: false);
+        _player.RequestJump(allowGroundJump: false);
         _player.MoveHorizontal(3f);
         Step();
 
@@ -138,13 +137,29 @@ public sealed class CableSwingTests
     }
 
     [Test]
+    public void ReplacingCableBeforePhysicsStepCancelsQueuedJump()
+    {
+        Vector2 mount = _inventory.transform.position;
+        Carry(mount, 2f);
+        BoxCollider2D ground = Create("Ground contact").AddComponent<BoxCollider2D>();
+        _ground.SendMessage("OnTriggerEnter2D", ground);
+        _player.RequestJump(true);
+
+        Assert.That(_carried.TryGrab(), Is.True);
+        Carry(mount, 2f);
+        Tick();
+
+        Assert.That(_body.linearVelocity.y, Is.Zero.Within(0.001f));
+    }
+
+    [Test]
     public void GroundJumpAddsNormalImpulseAndLadderStopsAtLength()
     {
         Vector2 mount = _inventory.transform.position;
         Carry(mount, 1f);
         BoxCollider2D contact = Create("Trigger contact").AddComponent<BoxCollider2D>();
         _ground.SendMessage("OnTriggerEnter2D", contact);
-        QueueJump(allowGroundJump: true);
+        _player.RequestJump(allowGroundJump: true);
         Tick();
         Assert.That(_body.linearVelocity.y, Is.EqualTo(6f).Within(0.001f));
         Assert.That(_carried.State, Is.EqualTo(CableState.Carried));
@@ -156,7 +171,7 @@ public sealed class CableSwingTests
         Physics2D.SyncTransforms();
         _carried.CommitActualMount();
         _player.MoveVertical(4f);
-        QueueJump(allowGroundJump: false);
+        _player.RequestJump(allowGroundJump: false);
         Tick();
         Assert.That(_body.linearVelocity.y, Is.Zero.Within(0.001f));
         Assert.That(_carried.State, Is.EqualTo(CableState.Carried));
@@ -235,18 +250,12 @@ public sealed class CableSwingTests
 
     private void Tick(float input = 0f)
     {
-        _player.SendMessage("ReadHorizontalInput", input);
+        _player.ReadHorizontalInput(input);
         _player.SendMessage("FixedUpdate");
     }
 
     private void Simulate()
         => Assert.That(_physics.Simulate(Time.fixedDeltaTime), Is.True);
-
-    private void QueueJump(bool allowGroundJump)
-    {
-        MethodInfo queue = typeof(Player).GetMethod("TryQueueCableJump", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.That(queue.Invoke(_player, new object[] { allowGroundJump }), Is.EqualTo(true));
-    }
 
     private GameObject Create(string name)
     {
@@ -337,7 +346,7 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
 
         _inventory = inventory;
         _mount = mount;
-        _inventory.Set(this);
+        _inventory.TrySet(this);
         State = CableState.Carried;
         CommitActualMount();
         return true;
@@ -350,7 +359,7 @@ public sealed class CableSwingTestHandle : MonoBehaviour, ICableHandle, ITransfe
         if (State != CableState.Carried)
             return false;
 
-        _inventory.Get();
+        _inventory.TryExtract(this);
         State = CableState.Held;
         return true;
     }

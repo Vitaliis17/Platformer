@@ -1,6 +1,6 @@
 using UnityEngine;
 
-public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyCheckerExceptItems
+public class InventoryContainer : MonoBehaviour, IInventoryContainer
 {
     private readonly MountArea _area = new();
 
@@ -14,9 +14,6 @@ public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyChec
 
     public bool Contains(Vector2 point)
         => _area.Contains(this, point);
-
-    public void Set(ITransferable interactable)
-        => TrySet(interactable);
 
     public bool TrySet(ITransferable interactable)
     {
@@ -34,32 +31,25 @@ public class InventoryContainer : MonoBehaviour, IInventoryContainer, IEmptyChec
         return true;
     }
 
-    public ITransferable Get()
+    public bool TryExtract(ITransferable expected)
     {
-        ITransferable interactable = _current;
+        if (IsEqual(expected) == false)
+            return false;
 
-        if (interactable is MonoBehaviour monoBehaviourObject)
-        {
-            monoBehaviourObject.transform.SetParent(_lastParent);
-            _current.Rigidbody.bodyType = RigidbodyType2D.Dynamic;
-        }
+        Rigidbody2D body = _current.Rigidbody;
+        Transform parent = _lastParent;
 
         _current = null;
         _lastParent = null;
 
-        return interactable;
+        body.transform.SetParent(parent);
+        body.bodyType = RigidbodyType2D.Dynamic;
+
+        return true;
     }
 
     public bool IsEmpty()
         => _current == null;
-
-    public bool HaveNoOrExceptItems()
-    {
-        if (IsEmpty())
-            return true;
-
-        return _current is Key;
-    }
 
     public bool IsEqual(ITransferable transferable)
         => _current != null && transferable == _current;

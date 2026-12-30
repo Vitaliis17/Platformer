@@ -1,41 +1,52 @@
 using Zenject;
 
-public sealed class PointerInteraction
+public sealed class PointerInteraction : IPointerInteraction
 {
-    [Inject] private InteractionTargetSelector _targets;
+    [Inject] private IInteractionTargetSelector _targets;
     [Inject] private IInventoryContainer _inventory;
     [Inject] private IZoneChecker _zone;
     [Inject] private IHavePosition _player;
 
     public ITransferable Press()
     {
-        IPointerInteractable target = _targets.Select(out ICableMount mount);
-        IInventoryContainer storage = mount as IInventoryContainer;
+        PointerTarget hit = _targets.Select();
 
-        if (target == null || _zone.IsInside(_player.Position, target.Position) == false)
+        if (CanInteract(hit) == false)
             return null;
 
-        if (mount != null && _zone.IsInside(_player.Position, mount.ConnectionPoint.position) == false)
-            return null;
+        ITransferable item = hit.Target.OnPointerPress();
 
-        if (mount == null && target is ITransferable item && _inventory.IsEqual(item))
-            storage = _inventory;
+        if (item == null || item is ICableHandle)
+            return item;
 
-        if (target is ICableHandle handle && CanGrab(handle, storage) == false)
-            return null;
+        if (hit.Storage != null)
+        {
+            if (hit.Storage.TryExtract(item) == false)
+            {
+                return null;
+            }
 
-        ITransferable selected = target.OnPointerPress();
+            item.TurnOffTrigger();
+        }
 
-        if (selected != null && storage != null && storage.IsEqual(selected))
-            storage.Get().TurnOffTrigger();
+        item.DisablePhysics();
 
-        return selected;
+        return item;
     }
 
-    private bool CanGrab(ICableHandle handle, IInventoryContainer storage)
+    private bool CanInteract(in PointerTarget hit)
     {
-        if (storage != null)
-            return ReferenceEquals(storage, _inventory);
+        if (hit.Target == null || _zone.IsInside(_player.Position, hit.Target.Position) == false)
+            return false;
+
+        if (hit.Mount != null && _zone.IsInside(_player.Position, hit.Mount.ConnectionPoint.position) == false)
+            return false;
+
+        if (hit.Target is not ICableHandle handle)
+            return true;
+
+        if (hit.Storage != null)
+            return ReferenceEquals(hit.Storage, _inventory);
 
         return handle.Cable.State != CableState.Carried;
     }

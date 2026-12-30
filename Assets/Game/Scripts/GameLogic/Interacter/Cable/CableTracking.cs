@@ -123,24 +123,25 @@ internal sealed class CableTracking
             State = RopeTrackingState.Blocked;
     }
 
-    public bool TryGetGrabPosition(bool carried, float planeZ, out Vector3 position)
+    public bool TryGetGrabPosition(bool carried, float planeZ, out Vector3 position, out bool recover)
     {
         position = _end.transform.position;
-        _isRecoveringFromObstacle = carried && _end.OverlapsObstacle(position, _obstacleLayers);
+        recover = carried && _end.OverlapsObstacle(position, _obstacleLayers);
 
-        if (_isRecoveringFromObstacle == false)
+        if (recover == false)
             return true;
 
         Vector2 safe = _safeCarriedPosition ?? _path.Tip;
         position = new Vector3(safe.x, safe.y, planeZ);
 
-        if (_end.OverlapsObstacle(position, _obstacleLayers) || IsReachable(position) == false)
-            return false;
+        return _end.OverlapsObstacle(position, _obstacleLayers) == false && IsReachable(position);
+    }
 
+    public void RecoverAt(Vector2 position)
+    {
+        _isRecoveringFromObstacle = true;
         _path.Evaluate(position, true);
         State = RopeTrackingState.Following;
-
-        return true;
     }
 
     public bool CanMount(Transform mount)

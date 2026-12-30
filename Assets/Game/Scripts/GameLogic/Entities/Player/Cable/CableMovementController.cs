@@ -1,11 +1,16 @@
 using UnityEngine;
 
-public sealed class CableMovementController
+public sealed class CableMovementController : ICableMovement
 {
     private readonly float _maxSwingSpeed;
     private readonly float _swingDamping;
     private readonly float _swingAcceleration;
     private readonly float _airControlAcceleration;
+
+    private ICable _jumpCable;
+    private bool _groundJump;
+    private bool _wasCarrying;
+    private bool _preserveAirMomentum;
 
     public CableMovementController(ICableMovementData data = null)
     {
@@ -13,6 +18,56 @@ public sealed class CableMovementController
         _swingDamping = NonNegative(data?.SwingDamping, CableMovementData.DefaultSwingDamping);
         _swingAcceleration = NonNegative(data?.SwingAcceleration, CableMovementData.DefaultSwingAcceleration);
         _airControlAcceleration = NonNegative(data?.AirControlAcceleration, CableMovementData.DefaultAirControlAcceleration);
+    }
+
+    public bool RequiresFixedStep(ICable cable)
+        => cable != null || _wasCarrying || _preserveAirMomentum;
+
+    public void QueueJump(ICable cable, bool groundJump)
+    {
+        _jumpCable = cable;
+        _groundJump = groundJump;
+    }
+
+    public Vector2 Step(in CableMovementFrame frame, out bool jumped)
+    {
+        bool justReleased = frame.Cable == null && _wasCarrying && frame.Grounded == false;
+        _wasCarrying = frame.Cable != null;
+        _preserveAirMomentum = frame.Grounded == false && (_preserveAirMomentum || justReleased);
+
+        bool requested = frame.Cable != null && ReferenceEquals(frame.Cable, _jumpCable);
+        jumped = requested && frame.Grounded && _groundJump;
+        bool release = requested && _groundJump == false;
+        _jumpCable = null;
+
+        Vector2 velocity = frame.DriveVelocity;
+
+        if (justReleased)
+            velocity = frame.BodyVelocity;
+        else if (_preserveAirMomentum && frame.OnLadder == false)
+            velocity = ApplyAirControl(frame.BodyVelocity, frame.HorizontalInput, frame.DeltaTime);
+
+        if (jumped)
+            velocity.y += frame.JumpSpeed;
+
+        if (frame.Cable == null)
+            return velocity;
+
+        if (frame.Grounded && frame.OnLadder == false && jumped == false)
+            return ConstrainGroundVelocity(frame.Cable.Path, frame.Mount, velocity, frame.DeltaTime);
+
+        bool airborne = frame.Grounded == false && frame.OnLadder == false;
+        velocity = ConstrainVelocity(frame.Cable, frame.Mount, velocity, frame.BodyVelocity,
+            frame.GravityDelta, frame.HorizontalInput, airborne, release, frame.DeltaTime, out bool loaded);
+        _preserveAirMomentum |= loaded;
+
+        if (loaded && release)
+        {
+            frame.Cable.ReturnToSource();
+            _wasCarrying = false;
+        }
+
+        return velocity;
     }
 
     // Velocities used for the preview include the gravity Unity will apply in this step.

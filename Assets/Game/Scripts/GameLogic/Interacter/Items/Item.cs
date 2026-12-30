@@ -22,11 +22,7 @@ public abstract class Item : MonoBehaviour, ITransferable
     }
 
     public virtual ITransferable OnPointerPress()
-    {
-        DisablePhysics();
-
-        return this;
-    }
+        => this;
 
     public void DisablePhysics()
     {
